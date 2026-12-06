@@ -4,8 +4,8 @@
 
 **An unofficial Claude Code plugin that hands code review and coding tasks to Google's Antigravity CLI (`agy`, Gemini models), on your own Antigravity subscription.**
 
-[![CI](https://github.com/nikasamadalashvili/antigravity-plugin-cc/actions/workflows/ci.yml/badge.svg)](https://github.com/nikasamadalashvili/antigravity-plugin-cc/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/nikasamadalashvili/antigravity-plugin-cc)](https://github.com/nikasamadalashvili/antigravity-plugin-cc/releases)
+[![CI](https://github.com/nikasamadalashvili/claude-code-antigravity/actions/workflows/ci.yml/badge.svg)](https://github.com/nikasamadalashvili/claude-code-antigravity/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/nikasamadalashvili/claude-code-antigravity)](https://github.com/nikasamadalashvili/claude-code-antigravity/releases)
 [![Licence: MIT + Apache-2.0](https://img.shields.io/badge/licence-MIT%20%2B%20Apache--2.0-blue)](#credits-and-licence)
 
 > [!NOTE]
@@ -15,6 +15,10 @@
 - **Honest results.** agy says `SUCCESS` even when it was blocked from acting. Every run here ends `completed`, `partial`, `blocked`, `failed`, `timed-out` or `cancelled`, and says why.
 - **Read-only that is enforced.** Reviews run with deny rules, a check of the permissions agy actually applied, and a before-and-after check of your files.
 
+<img src="docs/demo/demo.gif" alt="Terminal demo: a review of a three-line diff finds an unguarded division by zero in calc.py, with a verdict, a finding and next steps" width="760">
+
+<sub>The bridge behind <code>/antigravity:review</code>, run in a terminal. The agy output is a replay of a real agy 1.5.25 review, so recording it spent no quota. Re-record with <code>vhs docs/demo/demo.tape</code>.</sub>
+
 ## Install
 
 You need macOS or Linux, Node 22 or newer, and the [Antigravity CLI](https://antigravity.google/docs/install) 1.5.24 or newer, signed in (run `agy` once in a terminal).
@@ -22,7 +26,7 @@ You need macOS or Linux, Node 22 or newer, and the [Antigravity CLI](https://ant
 In Claude Code:
 
 ```
-/plugin marketplace add nikasamadalashvili/antigravity-plugin-cc
+/plugin marketplace add nikasamadalashvili/claude-code-antigravity
 /plugin install antigravity@antigravity-plugin-cc
 /antigravity:check
 ```

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <!-- Social preview for claude-code-antigravity. Original artwork, MIT. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B1026"/>
+      <stop offset="1" stop-color="#3B2A8C"/>
+    </linearGradient>
+    <radialGradient id="body" cx="0.38" cy="0.32" r="0.75">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#C7D2FE"/>
+    </radialGradient>
+  </defs>
+  <rect width="1280" height="640" fill="url(#bg)"/>
+  <g transform="translate(70 150) scale(0.33)">
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="56">
+      <path d="M352 404 L512 284 L672 404" stroke="#7DD3FC" opacity="0.45"/>
+      <path d="M352 516 L512 396 L672 516" stroke="#7DD3FC" opacity="0.75"/>
+    </g>
+    <g transform="rotate(-14 512 700)" fill="none" stroke="#7DD3FC" stroke-width="22" stroke-linecap="round"><path d="M242 700 A270 78 0 0 1 782 700"/></g>
+    <circle cx="512" cy="700" r="138" fill="url(#body)"/>
+    <g transform="rotate(-14 512 700)" fill="none" stroke="#7DD3FC" stroke-width="22" stroke-linecap="round"><path d="M242 700 A270 78 0 0 0 782 700"/></g>
+  </g>
+  <g font-family="-apple-system, 'SF Pro Display', 'Helvetica Neue', Helvetica, Arial, sans-serif" fill="#FFFFFF">
+    <text x="440" y="250" font-size="64" font-weight="700">antigravity</text>
+    <text x="440" y="318" font-size="40" font-weight="500" fill="#C7D2FE">for Claude Code</text>
+    <text x="440" y="398" font-size="27" fill="#E2E8F0">Hand code review and coding tasks to</text>
+    <text x="440" y="436" font-size="27" fill="#E2E8F0">Google's Antigravity CLI (agy, Gemini)</text>
+    <text x="440" y="474" font-size="27" fill="#E2E8F0">on your own subscription.</text>
+    <text x="440" y="560" font-size="20" fill="#94A3B8">Unofficial. Not affiliated with Google or Anthropic.</text>
+  </g>
+</svg>

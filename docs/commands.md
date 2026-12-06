@@ -46,5 +46,5 @@ Every run that sends a prompt spends your Google AI Pro quota. A tiny turn costs
 For one session only:
 
 ```bash
-claude --plugin-dir /path/to/antigravity-plugin-cc/plugins/antigravity
+claude --plugin-dir /path/to/claude-code-antigravity/plugins/antigravity
 ```
