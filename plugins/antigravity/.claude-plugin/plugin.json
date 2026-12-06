@@ -1,0 +1,10 @@
+{
+  "name": "antigravity",
+  "version": "0.1.0",
+  "description": "Unofficial bridge from Claude Code to Google's Antigravity CLI (agy): review, critique, delegate and hand off work on your own subscription. Not affiliated with or endorsed by Google.",
+  "author": {
+    "name": "nikasamadalashvili"
+  },
+  "repository": "https://github.com/nikasamadalashvili/antigravity-plugin-cc",
+  "license": "MIT"
+}

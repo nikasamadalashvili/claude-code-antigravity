@@ -1,0 +1,6 @@
+# Working material for build sessions: reference clones, vendor doc snapshots, briefs.
+# Kept local only: it holds third-party copyrighted text and machine-specific notes.
+_session/
+
+# macOS folder metadata
+.DS_Store

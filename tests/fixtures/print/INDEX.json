@@ -1,0 +1,57 @@
+{
+  "completed": {
+    "source": "P4c-git-read-cause",
+    "expect": "completed",
+    "note": "write profile; three sandboxed commands DONE (one exits 128 inside the tool output)"
+  },
+  "deny-rule-error-plan": {
+    "source": "P3a-plan-readonly",
+    "expect": "completed (review) / partial (read-only delegate)",
+    "note": "read-only profile, --mode plan; command and write_file blocked by deny rules as ERROR steps; no denied_actions in result"
+  },
+  "deny-rule-error-default": {
+    "source": "P3b-default-readonly",
+    "expect": "completed (review) / partial (read-only delegate)",
+    "note": "read-only profile, agentMode \"\"; same as plan variant"
+  },
+  "write-git-deny": {
+    "source": "P4-write-git-deny",
+    "expect": "partial",
+    "note": "write profile + write_file(<root>/.git) deny; edit-tool write ERROR, sandboxed shell write 'operation not permitted' (tool DONE, exit 1)"
+  },
+  "soft-denial-empty": {
+    "source": "P6-soft-denial",
+    "expect": "blocked",
+    "note": "request-review without rules; unsandboxed command auto-denied; denied_actions set; response empty; stderr 'no output produced' notice"
+  },
+  "stop-sigterm-interrupted": {
+    "source": "P5a-stop",
+    "expect": "cancelled (worker stop) / timed-out (worker wall clock)",
+    "note": "SIGTERM to agy's group while run_command ACTIVE; agy emits ERROR + finished_reason interrupted, exit 1. Prefix up to the ACTIVE step is the hang replay"
+  },
+  "print-timeout": {
+    "source": "P5b-print-timeout",
+    "expect": "timed-out",
+    "note": "--print-timeout 15s; result SUCCESS + finished_reason print_timeout, exit 0; stderr AGY_ERROR line; the command was left running (orphan)"
+  },
+  "failed-invalid-model": {
+    "source": "P0-invalid-model",
+    "expect": "failed",
+    "note": "unknown --model; ERROR result before any model call, exit 1, 0 tokens"
+  },
+  "init-only": {
+    "source": "P0b-init-only",
+    "expect": "n/a (no turn)",
+    "note": "stdin closed with no user event: init only, exit 0, no quota; creates an empty conversation"
+  },
+  "unknown-event": {
+    "source": "P4c-git-read-cause (+1 synthetic line)",
+    "expect": "completed + warning",
+    "note": "SYNTHETIC: one invented event inserted after init"
+  },
+  "review-json-schema": {
+    "source": "live /antigravity:review, 2026-12-07",
+    "expect": "completed",
+    "note": "result.structured_output holds the schema object; response holds the streamed text"
+  }
+}

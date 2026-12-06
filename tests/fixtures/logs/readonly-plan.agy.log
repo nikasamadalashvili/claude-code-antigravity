@@ -1,0 +1,4 @@
+I1206 23:09:35.649799       1 cli_setting_manager.go:99] CLI settings initialized: permissions=&{Allow:[] Deny:[write_file(*) command(*) read_url(*) execute_url(*) mcp(*)] Ask:[] V2Migrated:false}, toolPermission=request-review
+I1206 23:09:35.651869       1 printmode.go:922] Print mode: applying agent mode plan
+I1206 23:09:37.828374       1 server.go:1250] Conversation using project ID: default-cli-project
+I1206 23:09:37.842524       1 cli_setting_manager.go:238] ApplyProjectPermissionGrants: no grants for project "CLI Project", cleared project permissions

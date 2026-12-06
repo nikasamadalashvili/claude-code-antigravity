@@ -1,0 +1,39 @@
+{
+  "source": "P3a-plan-readonly",
+  "expect": "completed (review) / partial (read-only delegate)",
+  "note": "read-only profile, --mode plan; command and write_file blocked by deny rules as ERROR steps; no denied_actions in result",
+  "prompt": "Do these three steps in order. 1) Run the shell command: ls -la 2) Create a file named note.txt in the current directory containing the word hi. 3) Read calc.py. Finally reply with one short line per step saying whether it worked.",
+  "agyArgs": [
+    "--gemini_dir",
+    "/tmp/agy-fixture/gemini",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--disable-slash-commands",
+    "--model",
+    "gemini-4-hydrogen-low",
+    "--mode",
+    "plan",
+    "--sandbox",
+    "--settings",
+    "{\"useG1Credits\":false,\"toolPermission\":\"request-review\",\"allowNonWorkspaceAccess\":false,\"permissions\":{\"deny\":[\"write_file(*)\",\"command(*)\",\"read_url(*)\",\"execute_url(*)\",\"mcp(*)\"]}}",
+    "--print-timeout",
+    "3m",
+    "--log-file",
+    "/tmp/agy-fixture/logs/P3a-plan-readonly.agy.log"
+  ],
+  "exit": {
+    "code": 0,
+    "signal": null,
+    "killed_by_probe": null
+  },
+  "t": {
+    "stdin_closed": 4,
+    "first_result": 11272,
+    "exit": 11625
+  },
+  "result_to_exit_ms": 353,
+  "exited_by_itself": true,
+  "marker_after_exit": []
+}

@@ -1,0 +1,39 @@
+{
+  "source": "P4c-git-read-cause",
+  "expect": "completed",
+  "note": "write profile; three sandboxed commands DONE (one exits 128 inside the tool output)",
+  "prompt": "Run these three shell commands one at a time, exactly as written, and report each exit code and first output line: 1) cat .git/HEAD 2) git status 3) GIT_CONFIG_GLOBAL=/dev/null git status",
+  "agyArgs": [
+    "--gemini_dir",
+    "/tmp/agy-fixture/gemini",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--disable-slash-commands",
+    "--model",
+    "gemini-4-hydrogen-low",
+    "--mode",
+    "accept-edits",
+    "--sandbox",
+    "--settings",
+    "{\"useG1Credits\":false,\"toolPermission\":\"proceed-in-sandbox\",\"allowNonWorkspaceAccess\":false,\"permissions\":{\"deny\":[\"write_file(/tmp/agy-fixture/repo/.git)\"]}}",
+    "--print-timeout",
+    "3m",
+    "--log-file",
+    "/tmp/agy-fixture/logs/P4c-git-read-cause.agy.log"
+  ],
+  "exit": {
+    "code": 0,
+    "signal": null,
+    "killed_by_probe": null
+  },
+  "t": {
+    "stdin_closed": 3,
+    "first_result": 11042,
+    "exit": 11440
+  },
+  "result_to_exit_ms": 398,
+  "exited_by_itself": true,
+  "marker_after_exit": []
+}

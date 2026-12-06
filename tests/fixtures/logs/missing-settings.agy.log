@@ -1,0 +1,2 @@
+I1206 23:12:45.448197       1 resolver.go:85] Model ID gemini-4-hydrogen-low not in local config, defaulting to CCPA
+I1206 23:12:47.424985       1 server.go:1250] Conversation using project ID: default-cli-project

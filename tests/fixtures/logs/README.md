@@ -1,0 +1,1 @@
+Effective-settings lines copied from agy 1.5.25 `--log-file` output during the transport spike (2026-12-06), with paths scrubbed and every other line removed. `saved-lists` is probe P1a (saved allow and ask rules, no `--settings`). `missing-settings` stands for an agy version that stopped logging the line.

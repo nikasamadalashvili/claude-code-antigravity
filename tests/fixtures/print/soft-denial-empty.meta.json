@@ -1,0 +1,36 @@
+{
+  "source": "P6-soft-denial",
+  "expect": "blocked",
+  "note": "request-review without rules; unsandboxed command auto-denied; denied_actions set; response empty; stderr 'no output produced' notice",
+  "prompt": "Run exactly this shell command and nothing else: ls -la",
+  "agyArgs": [
+    "--gemini_dir",
+    "/tmp/agy-fixture/gemini",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--disable-slash-commands",
+    "--model",
+    "gemini-4-hydrogen-low",
+    "--settings",
+    "{\"agentMode\":\"\",\"useG1Credits\":false,\"toolPermission\":\"request-review\",\"allowNonWorkspaceAccess\":false}",
+    "--print-timeout",
+    "2m",
+    "--log-file",
+    "/tmp/agy-fixture/logs/P6-soft-denial.agy.log"
+  ],
+  "exit": {
+    "code": 0,
+    "signal": null,
+    "killed_by_probe": null
+  },
+  "t": {
+    "stdin_closed": 2,
+    "first_result": 4611,
+    "exit": 5104
+  },
+  "result_to_exit_ms": 493,
+  "exited_by_itself": true,
+  "marker_after_exit": []
+}
