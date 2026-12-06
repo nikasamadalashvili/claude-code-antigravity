@@ -5,7 +5,9 @@
 // every Claude Code session. They must stay silent: SessionStart stdout becomes model context.
 //
 //   SessionStart: append `export ANTIGRAVITY_BRIDGE_SESSION_ID='<id>'` to $CLAUDE_ENV_FILE.
-//   SessionEnd:   run `node <bridge> _session-end <id>` (4 s limit), ignoring its output and exit code.
+//   SessionEnd:   run `node <bridge> _session-end <id>`, ignoring its output and exit code, except
+//                 after /clear or /resume. Claude Code gives SessionEnd hooks about 1.5 s in all,
+//                 whatever the timeout below says; the bridge call only writes stop requests.
 //
 // Both print nothing and always exit 0.
 
@@ -50,7 +52,15 @@ function handleSessionStart(input) {
   fs.appendFileSync(envFile, `export ${SESSION_ID_ENV}=${shellEscape(sessionId)}\n`, "utf8");
 }
 
+// `/clear` and interactive `/resume` also fire SessionEnd (Claude Code hooks
+// docs, SessionEnd reason table), but the user is still working: keep their
+// background runs. Every other reason means the session is really over.
+const KEEP_RUNS_REASONS = new Set(["clear", "resume"]);
+
 function handleSessionEnd(input) {
+  if (KEEP_RUNS_REASONS.has(input.reason)) {
+    return;
+  }
   const sessionId = usableSessionId(input.session_id) ?? usableSessionId(process.env[SESSION_ID_ENV]);
   if (!sessionId || !fs.existsSync(BRIDGE)) {
     return;

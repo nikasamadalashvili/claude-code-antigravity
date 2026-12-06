@@ -44,7 +44,7 @@ Argument handling:
 - Forward the user's flags unchanged, in order, each flag and each value as its own shell word. Put a value in single quotes if it contains spaces or shell characters.
 - `--wait` belongs to this command only. Drop it before calling the bridge: the bridge has no `--wait` flag.
 - Bridge flags for critique: `--background`, `--wait-seconds <n>`, `--base <ref>`, `--scope auto|working-tree|branch`, `--model <model>`, `--effort <level>`, `--add-dir <dir>` (repeatable), `--max-minutes <n>`, `--allow-workspace-config`, `--accept-saved-allows`.
-- Everything in the raw arguments that is not a flag or a flag's value is the focus text. Pass it after all flags as one argument in single quotes, exactly as the user wrote it (write a `'` inside it as `'\''`). Do not weaken the critique framing or rewrite the focus text. With no focus text, pass none.
+- Everything in the raw arguments that is not a flag or a flag's value is the focus text. Pass it after all flags and after a separate `--` word, as one argument in single quotes, exactly as the user wrote it. The `--` makes the bridge treat it as text, so words in it such as `--add-dir` never become flags (write a `'` inside it as `'\''`). Do not weaken the critique framing or rewrite the focus text. With no focus text, pass none.
 - Leave `--model` and `--effort` unset unless the user explicitly asks for them. The bridge checks both against `agy models` and explains what is accepted.
 - Never add `--allow-workspace-config` or `--accept-saved-allows` yourself. They relax the bridge's safety checks and are for the user to choose.
 - Do not raise `--wait-seconds` above its default of 540 unless the user asks: the Bash call below is limited to 600 seconds.
@@ -59,7 +59,7 @@ Foreground flow:
 - Run:
 ```typescript
 Bash({
-  command: `node "${CLAUDE_PLUGIN_ROOT}/scripts/antigravity-bridge.mjs" critique <forwarded flags> '<focus text>'`,
+  command: `node "${CLAUDE_PLUGIN_ROOT}/scripts/antigravity-bridge.mjs" critique <forwarded flags> -- '<focus text>'`,
   description: "Antigravity critique",
   timeout: 600000
 })
@@ -74,7 +74,7 @@ Background flow:
 - Run:
 ```typescript
 Bash({
-  command: `node "${CLAUDE_PLUGIN_ROOT}/scripts/antigravity-bridge.mjs" critique --background <forwarded flags> '<focus text>'`,
+  command: `node "${CLAUDE_PLUGIN_ROOT}/scripts/antigravity-bridge.mjs" critique --background <forwarded flags> -- '<focus text>'`,
   description: "Antigravity critique (background)",
   timeout: 600000
 })

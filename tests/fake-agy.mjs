@@ -4,6 +4,10 @@
 // Fake agy for tests. Replays the spike's print fixtures and imitates the agy
 // behaviour the bridge depends on: init before reading stdin, the
 // effective-settings log line, one turn per process, SIGTERM → interrupted.
+// Under the read-only profile (no `--mode accept-edits`) real agy denies every
+// command (fixtures deny-rule-error-*), so replays of fixtures recorded with the
+// write profile (completed, unknown-event) leave out their finished commands;
+// a breach comes only from the write-file scenario.
 //
 // Environment knobs:
 //   FAKE_AGY_SCENARIO   completed (default) | <any fixture name> | hang | leave-child |
@@ -11,7 +15,8 @@
 //   FAKE_AGY_LOG        normal (default) | missing | mismatch | no-grants-line
 //   FAKE_AGY_GRANTS     present → the grants line reports project grants
 //   FAKE_AGY_NO_SANDBOX 1 → report request-review when proceed-in-sandbox was asked for
-//   FAKE_AGY_RECORD     file to append {argv, cwd, stdin} JSON lines to
+//   FAKE_AGY_RECORD     file to append {argv, cwd, stdin, keyEnv} JSON lines to; keyEnv says, as
+//                       booleans only, whether GEMINI_API_KEY / GOOGLE_API_KEY reached agy
 //   FAKE_AGY_CHILD_PID_FILE  where leave-child / setsid-child-hang write the child's pid
 //   FAKE_AGY_WRITE_PATH file that write-file modifies (and reports as a DONE write step)
 //   FAKE_AGY_VERSION, FAKE_AGY_USAGE_FAIL=1, FAKE_AGY_QUOTA_ZERO=1, FAKE_AGY_INIT_DELAY_MS
@@ -89,6 +94,19 @@ function fixtureLines(name) {
     .filter((line) => !line.startsWith('{"event":"init"'));
 }
 
+// Drop every line of the run_command steps that finished (DONE) in a fixture.
+function withoutFinishedCommands(lines) {
+  const parsed = lines.map((line) => {
+    try {
+      return JSON.parse(line).step_update ?? null;
+    } catch {
+      return null;
+    }
+  });
+  const drop = new Set(parsed.filter((s) => s?.step_type === "tool" && s.tool_name === "run_command" && s.state === "DONE").map((s) => s.step_index));
+  return lines.filter((_, i) => !(parsed[i]?.step_type === "tool" && drop.has(parsed[i].step_index)));
+}
+
 function retag(line, conversationId) {
   return line.replace(/"conversation_id":"[0-9a-f-]{36}"/g, `"conversation_id":"${conversationId}"`);
 }
@@ -145,14 +163,17 @@ async function printMode() {
   for await (const chunk of process.stdin) chunks.push(chunk);
   const stdin = Buffer.concat(chunks).toString("utf8");
   if (env.FAKE_AGY_RECORD) {
-    fs.appendFileSync(env.FAKE_AGY_RECORD, `${JSON.stringify({ argv, cwd: process.cwd(), stdin })}\n`);
+    const keyEnv = { GEMINI_API_KEY: "GEMINI_API_KEY" in env, GOOGLE_API_KEY: "GOOGLE_API_KEY" in env };
+    fs.appendFileSync(env.FAKE_AGY_RECORD, `${JSON.stringify({ argv, cwd: process.cwd(), stdin, keyEnv })}\n`);
   }
   const userLine = stdin.split("\n").find((line) => line.includes('"event":"user"'));
   if (!userLine) return 0; // no prompt: init only, exit 0 (spike P2)
 
   const scenario = env.FAKE_AGY_SCENARIO ?? "completed";
+  const readOnly = flag("--mode") !== "accept-edits";
   const replay = (name) => {
-    for (const line of fixtureLines(name)) out(retag(line, conversationId));
+    const lines = fixtureLines(name);
+    for (const line of readOnly ? withoutFinishedCommands(lines) : lines) out(retag(line, conversationId));
   };
   const hangUntilTerm = (ignore = false) =>
     new Promise(() => {

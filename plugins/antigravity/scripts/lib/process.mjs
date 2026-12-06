@@ -6,6 +6,8 @@
 // agy's group misses them. The worker records agy's descendant tree while agy
 // runs and, after agy exits for any reason, kills every recorded descendant
 // that is still alive with the same start time, together with its group.
+// The worker also saves the records to the run dir (onGrow), so runs/show/stop
+// and SessionEnd can do the same sweep when the worker itself died (review L4).
 
 import { spawnSync } from "node:child_process";
 import process from "node:process";
@@ -171,22 +173,35 @@ export function signalProcess(pid, signal) {
 /**
  * Records agy's descendant tree while agy runs (about once a second) so
  * survivors can be stopped after agy exits (spike P5b: agy's own timeout left
- * a command running with parent PID 1).
+ * a command running with parent PID 1). `onGrow(rows)` runs each time a new
+ * process is recorded; an error in it never stops the tracker.
  */
 export class DescendantTracker {
-  constructor(rootPid, { intervalMs = 1000, list = listProcesses } = {}) {
+  constructor(rootPid, { intervalMs = 1000, list = listProcesses, onGrow = null } = {}) {
     this.rootPid = rootPid;
     this.intervalMs = intervalMs;
     this.list = list;
+    this.onGrow = onGrow;
     this.seen = new Map();
     this.timer = null;
   }
 
   poll() {
     const table = this.list();
+    let grew = false;
     for (const row of descendantsOf(this.rootPid, table)) {
       const key = `${row.pid}@${row.start}`;
-      if (!this.seen.has(key)) this.seen.set(key, row);
+      if (!this.seen.has(key)) {
+        this.seen.set(key, row);
+        grew = true;
+      }
+    }
+    if (grew && this.onGrow) {
+      try {
+        this.onGrow(this.recorded);
+      } catch {
+        // saving the records is best effort; the in-memory sweep still works
+      }
     }
     return this.seen.size;
   }
@@ -218,27 +233,47 @@ export class DescendantTracker {
    * its process group. Returns how many processes were stopped.
    */
   sweep({ graceMs = 1000 } = {}) {
-    const table = this.list();
-    const alive = this.recorded.filter((row) => table.some((r) => r.pid === row.pid && r.start === row.start));
-    if (alive.length === 0) return { stopped: 0, pids: [] };
-    const groups = new Set(alive.map((row) => row.pgid).filter((pgid) => pgid > 1 && pgid !== process.pid));
-    const ownGroup = getOwnProcessGroup();
-    for (const pgid of groups) if (pgid !== ownGroup) signalGroup(pgid, "SIGTERM");
-    for (const row of alive) signalProcess(row.pid, "SIGTERM");
-    const deadline = Date.now() + graceMs;
-    let remaining = alive;
-    while (Date.now() < deadline) {
-      const now = this.list();
-      remaining = alive.filter((row) => now.some((r) => r.pid === row.pid && r.start === row.start));
-      if (remaining.length === 0) break;
-      sleepSync(50);
-    }
-    for (const row of remaining) {
-      if (row.pgid !== ownGroup) signalGroup(row.pgid, "SIGKILL");
-      signalProcess(row.pid, "SIGKILL");
-    }
-    return { stopped: alive.length, pids: alive.map((row) => row.pid) };
+    return sweepRecorded(this.recorded, { graceMs, list: this.list });
   }
+}
+
+/**
+ * Stop recorded processes ({ pid, pgid, start }) that are still alive with the
+ * same start time (pid reuse is never signalled), each with its current
+ * process group, except the caller's own group. SIGTERM, up to graceMs, then
+ * SIGKILL. Used by the worker and, from descendants.json, by any caller that
+ * finds the worker dead. Returns { stopped, pids }.
+ */
+export function sweepRecorded(rows, { graceMs = 1000, list = listProcesses } = {}) {
+  const unique = new Map();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (row && Number.isInteger(row.pid) && row.pid > 1 && typeof row.start === "string" && row.start) unique.set(`${row.pid}@${row.start}`, row);
+  }
+  const wanted = [...unique.values()];
+  if (wanted.length === 0) return { stopped: 0, pids: [] };
+  const matchIn = (table) =>
+    wanted
+      .map((row) => table.find((r) => r.pid === row.pid && r.start === row.start))
+      .filter(Boolean);
+  const alive = matchIn(list());
+  if (alive.length === 0) return { stopped: 0, pids: [] };
+  const ownGroup = getOwnProcessGroup();
+  // the group a process is in now: a recorded pgid may since have been reused
+  const groupOk = (pgid) => Number.isInteger(pgid) && pgid > 1 && pgid !== process.pid && pgid !== ownGroup;
+  for (const pgid of new Set(alive.map((row) => row.pgid))) if (groupOk(pgid)) signalGroup(pgid, "SIGTERM");
+  for (const row of alive) if (row.pid !== process.pid) signalProcess(row.pid, "SIGTERM");
+  const deadline = Date.now() + graceMs;
+  let remaining = alive;
+  while (Date.now() < deadline) {
+    remaining = matchIn(list());
+    if (remaining.length === 0) break;
+    sleepSync(50);
+  }
+  for (const row of remaining) {
+    if (groupOk(row.pgid)) signalGroup(row.pgid, "SIGKILL");
+    if (row.pid !== process.pid) signalProcess(row.pid, "SIGKILL");
+  }
+  return { stopped: alive.length, pids: alive.map((row) => row.pid) };
 }
 
 let ownGroupCache = null;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Adapted from xai-org/grok-build-plugin-cc (commit 8070d2f), plugins/grok-build/scripts/lib/args.mjs.
-// Modified for antigravity-plugin-cc: unchanged parser, plus splitArgv for raw skill argument strings.
+// Modified for antigravity-plugin-cc: unchanged parser.
 
 export function parseArgs(argv, config = {}) {
   const valueOptions = new Set(config.valueOptions ?? []);
@@ -147,18 +147,3 @@ export function splitRawArgumentString(raw) {
   return tokens;
 }
 
-/**
- * Skills pass "$ARGUMENTS" as one quoted string, sometimes after flags the
- * skill adds itself. Split a token that holds several arguments: one that
- * starts with "-" or contains " --". Free text passed as its own argv entry
- * stays whole, apostrophes included.
- */
-export function splitArgv(argv) {
-  const out = [];
-  for (const token of argv) {
-    const several = /\s/.test(token) && (token.startsWith("-") || / --?[a-z]/i.test(token));
-    if (several) out.push(...splitRawArgumentString(token));
-    else if (token.trim() || argv.length > 1) out.push(token);
-  }
-  return out;
-}

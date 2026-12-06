@@ -47,13 +47,12 @@ Scripts and tests:
 Slash commands (written as skills), agent and prompts:
 - plugins/antigravity/skills/review/SKILL.md          from plugins/grok-build/commands/review.md
 - plugins/antigravity/skills/critique/SKILL.md        from plugins/grok-build/commands/critique.md
-- plugins/antigravity/skills/delegate/SKILL.md        from plugins/grok-build/commands/delegate.md
+- plugins/antigravity/skills/delegate/SKILL.md        from plugins/grok-build/commands/delegate.md,
+                                                      agents/grok-delegate.md and skills/grok-delegate-runtime/SKILL.md
 - plugins/antigravity/skills/check/SKILL.md           from plugins/grok-build/commands/check.md
 - plugins/antigravity/skills/runs/SKILL.md            from plugins/grok-build/commands/runs.md
 - plugins/antigravity/skills/show/SKILL.md            from plugins/grok-build/commands/show.md
 - plugins/antigravity/skills/stop/SKILL.md            from plugins/grok-build/commands/stop.md
-- plugins/antigravity/agents/agy-delegate.md          from plugins/grok-build/agents/grok-delegate.md
-                                                      and plugins/grok-build/skills/grok-delegate-runtime/SKILL.md
 - plugins/antigravity/prompts/critique.md             from plugins/grok-build/prompts/critique.md
 - plugins/antigravity/prompts/review.md               from plugins/grok-build/scripts/lib/grok.mjs (buildReviewPrompt)
                                                       and plugins/grok-build/prompts/critique.md

@@ -6,12 +6,17 @@
 //                                            /worker.log   worker stdout+stderr
 //                                            /agy.stdout.ndjson, agy.stderr.txt, agy.log, prompt.txt
 //                                            /stop.json    stop request (stop or SessionEnd)
+//                                            /descendants.json  processes agy started (pid, pgid, start)
 //   <state>/cache/usage.json                                agy usage cache (E10)
 //
 // One writer: the launcher creates run.json once (queued); after that only
 // the worker writes it. The one exception is "failed: worker lost", written
 // by runs/show/stop with a compare-and-set under the record's lock. Every
 // write is a temp file plus rename.
+//
+// Each launch keeps the newest KEEP_RUNS runs of its repository and deletes
+// the run dirs of older finished runs (prompts hold code, write runs hold an
+// untracked-files tarball; review L2).
 
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
@@ -23,6 +28,10 @@ import { sleepSync } from "./process.mjs";
 export const STATE_ENV = "ANTIGRAVITY_BRIDGE_STATE";
 export const TERMINAL_STATUSES = new Set(["completed", "partial", "blocked", "failed", "timed-out", "cancelled"]);
 export const ACTIVE_STATUSES = new Set(["queued", "running"]);
+/** Runs kept per repository; older finished runs are deleted at each launch (review L2). */
+export const KEEP_RUNS = 50;
+// no ps or other slow work runs under a run lock, so a lock this old means its holder died
+const STALE_LOCK_MS = 30_000;
 
 let stateDirOverride = null;
 
@@ -102,6 +111,39 @@ export function readJson(filePath, fallback = null) {
   }
 }
 
+/**
+ * Break a stale lock without racing other waiters (review U2): rename it to a
+ * unique name, which only one waiter can do, then delete the renamed file.
+ * `seen` is the stat that showed the lock stale. If the file this waiter moved
+ * is not that stale lock (another waiter broke it and took a fresh lock in
+ * between), it is linked back under the lock name and nothing is deleted.
+ * Returns true when this waiter removed the stale lock.
+ */
+export function breakStaleLock(lock, seen) {
+  const moved = `${lock}.stale-${process.pid}-${randomBytes(4).toString("hex")}`;
+  try {
+    fs.renameSync(lock, moved);
+  } catch {
+    return false; // another waiter broke it first, or its holder released it
+  }
+  let current = null;
+  try {
+    current = fs.statSync(moved);
+  } catch {
+    // vanished: nothing to put back
+  }
+  const stale = current && current.ino === seen.ino && Date.now() - current.mtimeMs > STALE_LOCK_MS;
+  if (current && !stale) {
+    try {
+      fs.linkSync(moved, lock); // atomic: fails if a newer lock already took the name
+    } catch {
+      // a third waiter holds the name now; the moved lock's holder keeps its fd
+    }
+  }
+  fs.rmSync(moved, { force: true });
+  return Boolean(stale);
+}
+
 /** Run fn while holding <dir>/run.lock (O_EXCL). Stale locks older than 30 s are broken. */
 export function withRunLock(dir, fn) {
   const lock = path.join(dir, "run.lock");
@@ -114,13 +156,13 @@ export function withRunLock(dir, fn) {
       fd = fs.openSync(lock, "wx");
     } catch (error) {
       if (error.code !== "EEXIST") throw error;
+      let seen = null;
       try {
-        const age = Date.now() - fs.statSync(lock).mtimeMs;
-        // no ps or other slow work runs under this lock, so 30 s means its holder died
-        if (age > 30_000) fs.rmSync(lock, { force: true });
+        seen = fs.statSync(lock);
       } catch {
         // lock vanished between calls
       }
+      if (seen && Date.now() - seen.mtimeMs > STALE_LOCK_MS && breakStaleLock(lock, seen)) continue;
       sleepSync(50);
       continue;
     }
@@ -191,6 +233,48 @@ export function listRuns(repoRoot) {
     if (record) records.push(record);
   }
   return records.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+
+/**
+ * Keep the newest `keep` runs of one repository, by createdAt, and delete the
+ * run dirs of older runs that are finished (review L2). Queued and running
+ * runs are never deleted, and neither is a run for which `keepIf(record)`
+ * returns true (the caller uses it for a run whose worker may still be alive).
+ * Directories without a readable run.json are left alone. Never throws.
+ * @returns {{ removed: string[] }}
+ */
+export function pruneRuns(repoRoot, { keep = KEEP_RUNS, keepIf = null } = {}) {
+  const removed = [];
+  const limit = Number.isInteger(keep) && keep >= 1 ? keep : KEEP_RUNS;
+  let dir;
+  let names = [];
+  try {
+    dir = runsDir(repoRoot);
+    names = fs.readdirSync(dir);
+  } catch {
+    return { removed };
+  }
+  const entries = [];
+  for (const name of names) {
+    if (!/^[a-z0-9-]+$/i.test(name)) continue;
+    const record = readJson(path.join(dir, name, "run.json"));
+    if (record) entries.push({ name, record });
+  }
+  entries.sort((a, b) => String(b.record.createdAt).localeCompare(String(a.record.createdAt)));
+  for (const { name } of entries.slice(limit)) {
+    const target = path.join(dir, name);
+    // read again right before deleting: only a record that is still finished goes
+    const record = readJson(path.join(target, "run.json"));
+    if (!record || !TERMINAL_STATUSES.has(record.status)) continue;
+    try {
+      if (keepIf && keepIf(record)) continue;
+      fs.rmSync(target, { recursive: true, force: true });
+      removed.push(name);
+    } catch {
+      // best effort: a failed delete is retried at the next launch
+    }
+  }
+  return { removed };
 }
 
 /** All repos' records (for SessionEnd, which may not know the repo). */

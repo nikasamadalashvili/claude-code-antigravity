@@ -50,7 +50,7 @@ In Claude Code:
 | `/antigravity:check` | Checks that Node, agy, sign-in, quota and the plugin's state folder are ready. |
 | `/antigravity:review` | Read-only review of your changes or a branch diff: verdict, findings, next steps. |
 | `/antigravity:critique` | Read-only challenge of the approach and design. Takes focus text. |
-| `/antigravity:delegate` | Hands a task to agy. It may edit files unless you ask for read-only work. |
+| `/antigravity:delegate` | Hands a task to agy. It may edit files unless you pass `--read-only`. |
 | `/antigravity:import` | Hands your current work to agy as a short brief you can continue in agy. |
 | `/antigravity:runs` | Active and recent runs in this repository. |
 | `/antigravity:show` | The full result of a run, including changed files and how to undo them. |
@@ -75,7 +75,7 @@ flowchart LR
     F --> G["status, changed files,<br/>leftover processes stopped"]
 ```
 
-The plugin runs agy in print mode, one process per turn, with the prompt on stdin. Review, critique and import use a read-only profile; `delegate` uses a write profile that allows edits in your repository and sandboxed commands, and takes a git snapshot first so you can undo. Details: [docs/how-it-works.md](docs/how-it-works.md).
+The plugin runs agy in print mode, one process per turn, with the prompt on stdin. Review, critique and import use a read-only profile; `delegate` uses a write profile that allows edits in your repository and sandboxed commands, and takes a git snapshot first so you can undo; with `--read-only` it uses the read-only profile. A read-only run that changes files fails. Details: [docs/how-it-works.md](docs/how-it-works.md).
 
 ## Documentation
 

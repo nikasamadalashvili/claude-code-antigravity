@@ -357,3 +357,87 @@ test("--state-dir=DIR is honoured and JSON mode puts the start line on stderr (r
   assert.match(r.stderr, /^Run delegate-\S+ started\. Stop it with:/);
   assert.ok(fs.existsSync(path.join(custom, "repos")), "records went to the --state-dir folder");
 });
+
+// ---- regressions from the independent review (_session/review/independent-review-2026-12-07.md)
+
+test("agy never gets the Gemini API key variables; the rest of the env still reaches it (review L1)", (t) => {
+  const recordFile = path.join(makeTempDir("agy-rec-"), "rec.ndjson");
+  const { repo, env } = setup(t, { FAKE_AGY_RECORD: recordFile, GEMINI_API_KEY: "test-not-a-key", GOOGLE_API_KEY: "test-not-a-key" });
+  assert.equal(env.GEMINI_API_KEY, "test-not-a-key", "the bridge's env has the key");
+  assert.equal(env.GOOGLE_API_KEY, "test-not-a-key", "the bridge's env has the key");
+  const r = bridgeJson(repo, env, ["delegate", "x"]);
+  assert.equal(r.json.status, "completed");
+  // the record exists only because FAKE_AGY_RECORD reached agy: other variables pass through
+  const calls = fs.readFileSync(recordFile, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].keyEnv, { GEMINI_API_KEY: false, GOOGLE_API_KEY: false });
+  assert.ok(!fs.readFileSync(recordFile, "utf8").includes("test-not-a-key"), "the fake records booleans only");
+});
+
+async function startHangWithSetsidChild(t, extraEnv = {}) {
+  const pidFile = path.join(makeTempDir("agy-pid-"), "child.pid");
+  const { repo, state, env } = setup(t, { FAKE_AGY_SCENARIO: "setsid-child-hang", FAKE_AGY_CHILD_PID_FILE: pidFile, ...extraEnv });
+  const started = bridge(repo, env, ["delegate", "--background", "long job"]);
+  assert.equal(started.code, 0, started.stderr);
+  const id = /Run (\S+) started/.exec(started.stdout)[1];
+  const record = await waitFor(() => {
+    const r = runRecord(env, repo, id);
+    return r.phase === "running" ? r : null;
+  }, { what: "running phase" });
+  await waitFor(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, "utf8").trim(), { what: "child pid file" });
+  const childPid = Number(fs.readFileSync(pidFile, "utf8"));
+  t.after(() => {
+    try {
+      process.kill(childPid, "SIGKILL");
+    } catch {
+      // already gone
+    }
+  });
+  assert.ok(alive(childPid));
+  // the worker saves its descendant records (pid, pgid, start) to the run dir
+  const reposDir = path.join(state, "repos");
+  const saved = path.join(reposDir, fs.readdirSync(reposDir)[0], "runs", id, "descendants.json");
+  const rows = await waitFor(() => {
+    const data = fs.existsSync(saved) ? JSON.parse(fs.readFileSync(saved, "utf8")) : null;
+    return data?.processes?.some((p) => p.pid === childPid) ? data.processes : null;
+  }, { what: "descendants.json with the child", timeoutMs: 5000 });
+  for (const row of rows) assert.deepEqual(Object.keys(row).sort(), ["pgid", "pid", "start"]);
+  return { repo, env, id, record, childPid };
+}
+
+test("a dead worker's leftover setsid child is stopped by runs (review L4)", async (t) => {
+  const { repo, env, id, record, childPid } = await startHangWithSetsidChild(t);
+  process.kill(record.workerPid, "SIGKILL");
+  await waitFor(() => !alive(record.workerPid), { what: "worker death" });
+  const listed = bridgeJson(repo, env, ["runs"]);
+  assert.equal(listed.json.find((r) => r.id === id).status, "failed");
+  await waitFor(() => !alive(childPid), { what: "leftover child to die", timeoutMs: 5000 });
+  await waitFor(() => !alive(record.agyPid), { what: "orphaned agy to die", timeoutMs: 5000 });
+});
+
+test("SessionEnd with a dead worker cancels the run and stops agy and its leftover child (review L4)", async (t) => {
+  const { repo, env, id, record, childPid } = await startHangWithSetsidChild(t, { ANTIGRAVITY_BRIDGE_SESSION_ID: "sess-l4" });
+  process.kill(record.workerPid, "SIGKILL");
+  await waitFor(() => !alive(record.workerPid), { what: "worker death" });
+  const end = bridge(repo, env, ["_session-end", "sess-l4"]);
+  assert.equal(end.stdout, "");
+  await waitFor(() => !alive(childPid), { what: "leftover child to die", timeoutMs: 5000 });
+  await waitFor(() => !alive(record.agyPid), { what: "orphaned agy to die", timeoutMs: 5000 });
+  const shown = runRecord(env, repo, id);
+  assert.equal(shown.status, "cancelled");
+  assert.equal(shown.result.stopReason, "session-end");
+});
+
+test("each launch keeps only the newest runs of the repo (review L2)", (t) => {
+  const { repo, state, env } = setup(t, { ANTIGRAVITY_BRIDGE_KEEP_RUNS: "2" });
+  const ids = [];
+  for (const task of ["one", "two", "three"]) {
+    const r = bridgeJson(repo, env, ["delegate", task]);
+    assert.equal(r.json.status, "completed");
+    ids.push(r.json.id);
+  }
+  const reposDir = path.join(state, "repos");
+  const left = fs.readdirSync(path.join(reposDir, fs.readdirSync(reposDir)[0], "runs")).sort();
+  assert.deepEqual(left, ids.slice(1).sort(), "the oldest finished run was deleted at the third launch");
+  assert.deepEqual(bridgeJson(repo, env, ["runs"]).json.map((r) => r.id).sort(), ids.slice(1).sort());
+});

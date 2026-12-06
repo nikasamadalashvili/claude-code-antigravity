@@ -4,7 +4,7 @@
 // fixtures in _session/research/fixtures/print/ (INDEX.json).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { classify, collectDenials, actionKind } from "../plugins/antigravity/scripts/lib/classify.mjs";
+import { classify, collectDenials, actionKind, BREACH_REASON } from "../plugins/antigravity/scripts/lib/classify.mjs";
 
 const ROOT = "/tmp/agy-fixture/repo";
 
@@ -209,6 +209,50 @@ test("rule 3 comes before rule 4: an ERROR result with a denial and no response 
   const r = classify({ model: m, kind: "delegate", write: false, stop: null, abort: null, exit: { code: 1, signal: null } });
   assert.equal(r.status, "failed");
   assert.equal(r.denials.length, 1, "denials are still listed");
+});
+
+// ---------------------------------------------------------------- rule 3: read-only breach (review M1)
+
+const BREACH = { reasons: [`write step 2 (write_file) succeeded on ${ROOT}/calc.py`, `${ROOT}/calc.py changed and was targeted by write step 2 (write_file)`] };
+
+test("rule 3: a read-only breach turns an otherwise completed run into failed, with the guard's reasons", () => {
+  for (const kind of ["review", "critique", "import", "delegate"]) {
+    const r = classify({ model: model(), kind, write: false, stop: null, abort: null, exit: OK_EXIT, breach: BREACH });
+    assert.equal(r.status, "failed", kind);
+    assert.deepEqual(r.reasons, [BREACH_REASON, ...BREACH.reasons], kind);
+  }
+  assert.equal(BREACH_REASON, "read-only breach: agy changed files during a read-only run");
+  // no breach: unchanged
+  assert.equal(classify({ model: model(), kind: "review", write: false, stop: null, abort: null, exit: OK_EXIT, breach: null }).status, "completed");
+});
+
+test("rule 3: a breach comes before rules 4-5 and after agy's own failure reasons", () => {
+  const blockedShape = model({ steps: [deniedCommand()], response: "" });
+  const r = classify({ model: blockedShape, kind: "review", write: false, stop: null, abort: null, exit: OK_EXIT, breach: BREACH });
+  assert.equal(r.status, "failed");
+  assert.equal(r.policyBlocked.length, 1, "denials are still listed");
+  const partialShape = model({ steps: [deniedRead()] });
+  assert.equal(classify({ model: partialShape, kind: "delegate", write: false, stop: null, abort: null, exit: OK_EXIT, breach: BREACH }).status, "failed");
+  const both = classify({ model: model(), kind: "review", write: false, stop: null, abort: null, exit: { code: 2, signal: null }, breach: BREACH });
+  assert.equal(both.status, "failed");
+  assert.match(both.reasons[0], /exited with code 2/);
+  assert.deepEqual(both.reasons.slice(1), [BREACH_REASON, ...BREACH.reasons]);
+});
+
+test("rules 1-2 still decide first with a breach, and the breach is still listed", () => {
+  for (const [stop, status, first] of [
+    [{ reason: "stop" }, "cancelled", "stopped with the stop command"],
+    [{ reason: "session-end" }, "cancelled", "the Claude Code session ended"],
+    [{ reason: "timeout" }, "timed-out", "the wall-clock limit expired and the worker stopped agy"],
+  ]) {
+    const r = classify({ model: model(), kind: "review", write: false, stop, abort: null, exit: OK_EXIT, breach: BREACH });
+    assert.equal(r.status, status, stop.reason);
+    assert.deepEqual(r.reasons, [first, BREACH_REASON, ...BREACH.reasons], stop.reason);
+  }
+  const pt = model({ result: { status: "SUCCESS", finishedReason: "print_timeout", error: null, durationSeconds: 1, numTurns: 1 } });
+  const r = classify({ model: pt, kind: "critique", write: false, stop: null, abort: null, exit: OK_EXIT, breach: BREACH });
+  assert.equal(r.status, "timed-out");
+  assert.deepEqual(r.reasons.slice(1), [BREACH_REASON, ...BREACH.reasons]);
 });
 
 // ---------------------------------------------------------------- rule 4

@@ -10,12 +10,16 @@
 //      -> guard.before (fingerprint, or write snapshot E5/E30)
 //      -> spawn agy detached (pinned mode, generated --settings, --log-file)
 //      -> wait for init -> check the effective-settings line (S3) -> prompt on stdin, close
-//      -> stream -> run model; descendants tracked every second (S5)
+//      -> stream -> run model; descendants tracked every second (S5), saved to descendants.json
 //      <- stop request / SessionEnd / wall clock: SIGTERM agy's group, SIGKILL after 5 s
 //      -> first result + 10 s grace, then kill if agy is still alive
 //      -> after any exit: stop recorded descendants still alive (S5)
-//      -> guard.after -> classify -> run.json (final)
-//   runs/show/stop: running record + dead worker -> failed: worker lost (compare-and-set)
+//      -> guard.after (a read-only breach fails the run) -> classify -> run.json (final)
+//   runs/show/stop: running record + dead worker -> failed: worker lost (compare-and-set),
+//      then stop agy's group and the processes in descendants.json (review L4)
+//   SessionEnd: stop request; a dead worker gets the same treatment as above
+//   every launch: delete finished runs beyond the newest KEEP_RUNS of the repo (review L2)
+//   agy never gets the Gemini API key variables (review L1, agyEnv)
 
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -35,17 +39,29 @@ import {
 import { classify } from "./classify.mjs";
 import { checkWriteAfter, compareFingerprints, fingerprint, restoreCommands, takeWriteSnapshot } from "./guard.mjs";
 import { buildPolicy, findWorkspaceConfig, readSavedPermissions, resolveModelEffort, verifyEffectiveSettings } from "./policy.mjs";
-import { DescendantTracker, processStartTime, processState, runCommand, signalGroup, sleep, terminateGroup } from "./process.mjs";
+import {
+  DescendantTracker,
+  descendantsOf,
+  processStartTime,
+  processState,
+  runCommand,
+  signalGroup,
+  sleep,
+  sweepRecorded,
+  terminateGroup
+} from "./process.mjs";
 import {
   ACTIVE_STATUSES,
   cacheDir,
   compareAndSetRun,
   createRunRecord,
+  KEEP_RUNS,
   listAllRuns,
   listRuns,
   nowIso,
   patchRun,
   probeWritable,
+  pruneRuns,
   readJson,
   readRun,
   resolveStateRoot,
@@ -70,7 +86,27 @@ const RESULT_GRACE_MS = () => ms("ANTIGRAVITY_BRIDGE_RESULT_GRACE_MS", 10000);
 const INIT_TIMEOUT_MS = () => ms("ANTIGRAVITY_BRIDGE_INIT_TIMEOUT_MS", 120000);
 // agy logs with glog-style buffering [inferred]; 15 s [estimated] tells a late line from a missing one
 const LOG_WAIT_MS = () => ms("ANTIGRAVITY_BRIDGE_LOG_WAIT_MS", 15000);
+const KEEP_RUNS_LIMIT = () => Math.max(1, Math.floor(ms("ANTIGRAVITY_BRIDGE_KEEP_RUNS", KEEP_RUNS)));
 const QUOTA_CACHE_MS = 5 * 60 * 1000;
+const DESCENDANTS_FILE = "descendants.json";
+
+/**
+ * Environment variables agy must never see (review L1). agy bills a Gemini API
+ * key instead of the signed-in subscription when settings.json has
+ * `modelProvider: "gemini"` and GEMINI_API_KEY is set (install.md "Using a
+ * Gemini API key", settings.md `modelProvider`). GOOGLE_API_KEY is not read by
+ * agy 1.5.x (install.md troubleshooting table) and is dropped as well, so no
+ * key reaches agy or the commands it runs. With the key gone, an API-key setup
+ * makes agy exit at startup instead of billing the key.
+ */
+export const AGY_DROPPED_ENV = Object.freeze(["GEMINI_API_KEY", "GOOGLE_API_KEY"]);
+
+/** The environment for every agy process the bridge starts: the caller's, minus AGY_DROPPED_ENV. */
+export function agyEnv(env = process.env) {
+  const out = { ...env };
+  for (const name of AGY_DROPPED_ENV) delete out[name];
+  return out;
+}
 
 /** The model saved in agy settings (read only; never edited). */
 export function readSavedModel(file = AGY_SETTINGS_FILE) {
@@ -135,7 +171,29 @@ export function launchRun({ repoRoot, kind, write, roots, options = {}, prompt, 
   child.unref();
   fs.closeSync(logFd);
   writeJsonAtomic(path.join(dir, "worker.json"), { pid: child.pid, start: processStartTime(child.pid), spawnedAt: nowIso() });
+  pruneOldRuns(repoRoot);
   return record;
+}
+
+/**
+ * Review L2: keep the newest KEEP_RUNS runs of this repository and delete
+ * older finished run dirs (prompt, transcripts, write-run tarball). A run that
+ * a caller marked lost while its worker may still be alive (E7) is kept until
+ * the worker is gone. Never throws: pruning must not fail a launch.
+ */
+export function pruneOldRuns(repoRoot, { keep = KEEP_RUNS_LIMIT() } = {}) {
+  try {
+    return pruneRuns(repoRoot, {
+      keep,
+      keepIf: (record) => {
+        if (!record.lostAt) return false;
+        const identity = workerIdentity(repoRoot, record);
+        return Boolean(identity) && processState(identity.pid, identity.start) !== "dead";
+      }
+    });
+  } catch {
+    return { removed: [] };
+  }
 }
 
 // ------------------------------------------------------------ lost workers
@@ -159,14 +217,37 @@ export function workerLost(repoRoot, record) {
 }
 
 /**
+ * Review L4: stop what a dead worker left behind. `extra` holds agy's
+ * descendants seen just now (agy may have started more after the worker
+ * died). Only processes whose start time still matches are signalled, never
+ * the caller's own group (process.sweepRecorded). Never throws.
+ */
+export function sweepDescendants(repoRoot, runId, { extra = [], graceMs = 1000 } = {}) {
+  try {
+    const saved = readJson(path.join(runDir(repoRoot, runId), DESCENDANTS_FILE));
+    const rows = [...(Array.isArray(saved?.processes) ? saved.processes : []), ...extra];
+    return sweepRecorded(rows, { graceMs });
+  } catch {
+    return { stopped: 0, pids: [] };
+  }
+}
+
+/**
  * E7 exception: mark an active record whose worker is gone (compare-and-set).
  * A stop request that the worker never got to handle (signal before its
  * handler existed) is recorded as cancelled with its reason; anything else
- * is failed: worker lost.
+ * is failed: worker lost. Then agy's group is gone and the processes the
+ * worker recorded in descendants.json are stopped (review L4).
  */
-export function reconcileLost(repoRoot, record) {
+export function reconcileLost(repoRoot, record, { sweepGraceMs = 1000 } = {}) {
   if (!workerLost(repoRoot, record)) return record;
+  let agyChildren = [];
   if (record.agyPgid && record.agyStart && processState(record.agyPgid, record.agyStart) === "alive") {
+    try {
+      agyChildren = descendantsOf(record.agyPid ?? record.agyPgid);
+    } catch {
+      // ps failed: the saved records still get swept
+    }
     signalGroup(record.agyPgid, "SIGKILL");
   }
   const stopRequest = readJson(path.join(runDir(repoRoot, record.id), "stop.json"));
@@ -198,6 +279,8 @@ export function reconcileLost(repoRoot, record) {
     (current) => ACTIVE_STATUSES.has(current.status) && current.updatedAt === record.updatedAt && current.status === record.status,
     { ...patch, phase: "done", finishedAt: nowIso(), lostAt: nowIso() }
   );
+  // the worker is dead (evidence above), so its records are final
+  sweepDescendants(repoRoot, record.id, { extra: agyChildren, graceMs: sweepGraceMs });
   return next ?? readRun(repoRoot, record.id) ?? record;
 }
 
@@ -250,7 +333,11 @@ export function stopSessionRuns(sessionId) {
       const dir = runDir(record.repoRoot, record.id);
       writeJsonAtomic(path.join(dir, "stop.json"), { reason: "session-end", requestedAt: nowIso() });
       const identity = workerIdentity(record.repoRoot, record);
-      if (identity && processState(identity.pid, identity.start) === "alive") process.kill(identity.pid, "SIGTERM");
+      const state = identity ? processState(identity.pid, identity.start) : null;
+      if (state === "alive") process.kill(identity.pid, "SIGTERM");
+      // review L4: a dead worker cannot stop agy; record the stop and stop agy and
+      // what it left (no grace wait: the hook has about 1.5 s)
+      else if (state === "dead") reconcileLost(record.repoRoot, record, { sweepGraceMs: 0 });
       count += 1;
     } catch {
       // best effort; the hook must stay fast and silent
@@ -285,7 +372,7 @@ export function readUsage({ force = false } = {}) {
   const file = path.join(cacheDir(), "usage.json");
   const cached = readJson(file);
   if (!force && cached && Date.now() - cached.fetchedAt < QUOTA_CACHE_MS) return { usage: cached.usage, cached: true, error: null };
-  const result = runCommand(agyBin(), ["usage", "--json"], { timeoutMs: 30000 });
+  const result = runCommand(agyBin(), ["usage", "--json"], { timeoutMs: 30000, env: agyEnv() });
   if (result.error || result.status !== 0) {
     return { usage: null, cached: false, error: (result.stderr || result.stdout || result.error?.message || `exit ${result.status}`).trim() };
   }
@@ -402,7 +489,7 @@ export async function runWorker(repoRoot, runId) {
   try {
     // ---- checks before agy starts (no quota spent)
     if (!stopped()) {
-      const version = runCommand(agyBin(), ["--version"], { timeoutMs: 30000 });
+      const version = runCommand(agyBin(), ["--version"], { timeoutMs: 30000, env: agyEnv() });
       if (version.error) {
         abort = { code: "agy-missing", message: `agy could not be started (${version.error.code ?? version.error.message}); install it and run the check command` };
       } else {
@@ -419,7 +506,7 @@ export async function runWorker(repoRoot, runId) {
     const savedModel = readSavedModel();
     if (saved.error) warnings.push(`could not read the saved agy settings: ${saved.error}`);
     if (!abort && !stopped()) {
-      const listed = runCommand(agyBin(), ["models"], { timeoutMs: 30000 });
+      const listed = runCommand(agyBin(), ["models"], { timeoutMs: 30000, env: agyEnv() });
       models = listed.status === 0 ? parseModels(listed.stdout) : [];
       if (models.length === 0) warnings.push("could not list agy models; --model and --effort were not checked");
       else {
@@ -487,7 +574,7 @@ export async function runWorker(repoRoot, runId) {
       const stdoutFd = fs.openSync(files.stdout, "a");
       let stdoutClosed = false;
       const stderrChunks = [];
-      agy = spawn(agyBin(), args, { cwd: repoRoot, detached: true, stdio: ["pipe", "pipe", "pipe"], env: process.env });
+      agy = spawn(agyBin(), args, { cwd: repoRoot, detached: true, stdio: ["pipe", "pipe", "pipe"], env: agyEnv() });
       const stdoutEnded = new Promise((resolve) => agy.stdout.once("end", resolve));
       agyExited = new Promise((resolve) => agy.once("exit", (code, signal) => resolve({ code, signal })));
       agy.once("error", () => {});
@@ -495,7 +582,19 @@ export async function runWorker(repoRoot, runId) {
       const agyStart = processStartTime(agy.pid);
       patchRun(repoRoot, runId, { phase: "starting agy", agyPid: agy.pid, agyPgid: agy.pid, agyStart });
       // ps every 500 ms [estimated], on stdout activity, and right before any kill (E27, S5)
-      tracker = new DescendantTracker(agy.pid, { intervalMs: 500 }).start();
+      // the records also go to descendants.json, so a caller can stop them if this worker dies (L4)
+      const descendantsFile = path.join(dir, DESCENDANTS_FILE);
+      const agyPid = agy.pid;
+      tracker = new DescendantTracker(agy.pid, {
+        intervalMs: 500,
+        onGrow: (rows) =>
+          writeJsonAtomic(descendantsFile, {
+            agyPid,
+            agyStart,
+            updatedAt: nowIso(),
+            processes: rows.map(({ pid, pgid, start }) => ({ pid, pgid, start }))
+          })
+      }).start();
       let lastPoll = Date.now();
       const pollTree = (minGapMs = 150) => {
         if (Date.now() - lastPoll < minGapMs) return;
@@ -629,13 +728,16 @@ export async function runWorker(repoRoot, runId) {
       } else if (before) {
         guardResult = { readOnly: compareFingerprints(before, fingerprint(record.roots), { model, roots: record.roots }) };
       }
+      const readOnly = guardResult?.readOnly ?? null;
       const classification = classify({
         model,
         kind: record.kind,
         write: record.write,
         stop: stopReason ? { reason: stopReason } : null,
         abort,
-        exit
+        exit,
+        // M1: a read-only breach fails the run (rule 3)
+        breach: readOnly?.breach ? { reasons: readOnly.breachReasons ?? [] } : null
       });
       if (leftovers.stopped > 0) notes.push(`stopped ${leftovers.stopped} process(es) agy left running`);
       finalize({

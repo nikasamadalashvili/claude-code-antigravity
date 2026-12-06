@@ -8,7 +8,7 @@ This plugin is modelled on xAI's [grok-build-plugin-cc](https://github.com/xai-o
 |---|---|---|
 | Commands | check, review, critique, delegate, import, runs, show, stop | The same eight, plus `usage` (quota and models) and `conversations` (this repo's agy conversations) |
 | Command format | `commands/*.md` | Skills (`skills/<name>/SKILL.md` with `disable-model-invocation: true`), the current format |
-| Delegate subagent | Proactive: Claude may use it on its own | Manual only: used only when you ask for Antigravity, agy or Gemini, or run `/antigravity:delegate`, because it sends code to Google and spends your quota |
+| Delegate subagent | `grok-delegate`, which Claude may start on its own ("Proactively use") | None. `/antigravity:delegate` calls the bridge itself. Claude Code has no setting that stops Claude from starting a plugin subagent by itself, and this plugin sends code to Google and spends your quota, so it ships no subagent. Write mode is a fixed rule: `--write` unless you pass `--read-only` |
 | Bridge delegate command | `run` with `--resume-last` / `--session-id` | `delegate` with `--resume-last` or `--resume <run-or-conversation-id>`; only conversations recorded for this repository |
 | `import` | Converts the Claude session transcript into a resumable Grok session (`grok import`) | agy cannot import a Claude transcript (no such command or doc). Claude writes a brief instead; the bridge opens a read-only agy conversation with it |
 | Permissions | `--permission-mode`, `--sandbox`, `--always-approve` passed to grok | Two fixed profiles built from generated `--settings`; `--dangerously-skip-permissions` is never passed |

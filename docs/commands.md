@@ -11,7 +11,7 @@ Every command also works from a terminal through the bridge: `node plugins/antig
 | `/antigravity:check` | Checks Node, the platform, the agy version, sign-in, quota, models, and that the bridge can write its state. Warns when your global git config includes other files (see [Known limits](limits.md)). Spends no quota. |
 | `/antigravity:review` | Read-only review of the working tree or a branch diff. Output follows the Grok plugin's review schema (verdict, findings, next steps). Flags: `--base <ref>`, `--scope auto\|working-tree\|branch`. |
 | `/antigravity:critique` | Same targets as review; challenges the approach and design. Takes optional focus text. |
-| `/antigravity:delegate` | Hands an investigation or a fix to agy through the `agy-delegate` subagent. The subagent adds `--write` unless you ask for read-only work. `--resume [id]` continues an earlier conversation, `--fresh` starts a new one. `--allow-net <host>` lets sandboxed commands of a write run read that host. |
+| `/antigravity:delegate` | Hands an investigation or a fix to agy. The run can edit files (`--write`) unless you pass `--read-only`; the command applies that rule itself, with no model deciding. `--resume [id]` continues an earlier conversation, `--fresh` starts a new one. `--allow-net <host>` lets sandboxed commands of a write run read that host. |
 | `/antigravity:import` | Claude writes a short handoff brief (goal, decisions, files, open work; at most 32 KB). The bridge opens a read-only agy conversation with it and prints `cd <repo> && agy -r <id>`, so you can continue in agy. |
 | `/antigravity:runs` | Active and recent runs for this repository (this Claude session's first). `--all` shows every run. |
 | `/antigravity:show` | The stored result of a run: status, answer, denied actions, changed files, restore commands, warnings. |
@@ -32,7 +32,7 @@ Every command also works from a terminal through the bridge: `node plugins/antig
 
 The first line of every run-starting command is the run id and the exact stop command (with `--json`, that line goes to stderr so stdout stays one JSON value). **Interrupting the wait (Esc, or Claude Code moving the command to the background) does not stop the run.** agy keeps running and spending quota until it finishes or you run `/antigravity:stop <run-id>`.
 
-Runs belong to the Claude Code session that started them: when the session ends, its active runs are stopped. In headless `claude -p` the session ends as soon as the command returns, so a `--background` run started that way is stopped at once (before its prompt reaches agy, if it is quick). Use background runs from an interactive session, or call the bridge directly.
+Runs belong to the Claude Code session that started them: when the session ends, its active runs are stopped. `/clear` and `/resume` do not count as an end: runs keep going. In headless `claude -p` the session ends as soon as the command returns, so a `--background` run started that way is stopped at once (before its prompt reaches agy, if it is quick). Use background runs from an interactive session, or call the bridge directly.
 
 ## Quota
 

@@ -10,7 +10,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { parseArgs, splitArgv } from "./lib/args.mjs";
+import { parseArgs } from "./lib/args.mjs";
 import { AGY_FLOOR, AGY_TESTED, parseModels, versionVerdict } from "./lib/agy.mjs";
 import { collectReviewContext, ensureGitRepository, resolveReviewTarget } from "./lib/git.mjs";
 import { nodeSupported, platformSupported, readSavedPermissions, validateAddDirs } from "./lib/policy.mjs";
@@ -26,6 +26,7 @@ import {
 } from "./lib/render.mjs";
 import {
   agyBin,
+  agyEnv,
   AGY_SETTINGS_DIR,
   AGY_SETTINGS_FILE,
   DEFAULT_MAX_MINUTES,
@@ -64,7 +65,7 @@ function usageText() {
   check                               Node, platform, agy version, sign-in, quota, writable state
   review   [--base <ref>] [--scope auto|working-tree|branch] [run flags]
   critique [--base <ref>] [--scope auto|working-tree|branch] [run flags] [focus text]
-  delegate [--write] [--resume-last | --resume <run-or-conversation-id>] [--allow-net <host>]... [run flags] <task>
+  delegate [--write | --read-only] [--resume-last | --resume <run-or-conversation-id>] [--allow-net <host>]... [run flags] <task>
   import   [run flags]                (handoff brief on stdin, at most 32 KB)
   runs     [--all]                    runs for this repository
   show     [run-id]                   stored result (latest run when omitted)
@@ -83,7 +84,11 @@ function parse(argv, config = {}) {
   const multi = new Set(config.multiOptions ?? []);
   const collected = Object.fromEntries([...multi].map((k) => [k, []]));
   const rest = [];
-  const tokens = splitArgv(argv);
+  // argv arrives as separate shell words and is never re-split, so free text
+  // can never turn into a flag; everything after "--" is positional text.
+  const end = argv.indexOf("--");
+  const tokens = end >= 0 ? argv.slice(0, end) : argv;
+  const tail = end >= 0 ? argv.slice(end) : [];
   for (let i = 0; i < tokens.length; i += 1) {
     const token = tokens[i];
     const key = token.startsWith("--") ? token.slice(2).split("=", 1)[0] : null;
@@ -97,7 +102,12 @@ function parse(argv, config = {}) {
     }
     rest.push(token);
   }
-  const parsed = parseArgs(rest, { ...config, unknownMode: "error" });
+  let parsed;
+  try {
+    parsed = parseArgs([...rest, ...tail], { ...config, unknownMode: "error" });
+  } catch (error) {
+    throw new UsageError(`${error.message}. Put free text after "--" if it starts with "-".`);
+  }
   return { options: { ...parsed.options, ...collected }, positionals: parsed.positionals };
 }
 
@@ -252,8 +262,9 @@ async function cmdDelegate(argv) {
   const { options, positionals } = parse(argv, {
     ...RUN_FLAGS,
     valueOptions: [...RUN_FLAGS.valueOptions, "resume"],
-    booleanOptions: [...RUN_FLAGS.booleanOptions, "write", "resume-last", "fresh"]
+    booleanOptions: [...RUN_FLAGS.booleanOptions, "write", "read-only", "resume-last", "fresh"]
   });
+  if (options.write && options["read-only"]) throw new UsageError("--write and --read-only cannot be used together");
   refuseUnsupported();
   const repoRoot = ensureGitRepository(process.cwd());
   let task = positionals.join(" ").trim();
@@ -372,7 +383,7 @@ async function cmdStop(argv) {
 function cmdUsage(argv) {
   const { options } = parse(argv, { booleanOptions: ["json"], valueOptions: ["state-dir"] });
   const quota = readUsage({ force: true });
-  const listed = runCommand(agyBin(), ["models"], { timeoutMs: 30000 });
+  const listed = runCommand(agyBin(), ["models"], { timeoutMs: 30000, env: agyEnv() });
   const models = listed.status === 0 ? parseModels(listed.stdout) : [];
   if (options.json) {
     emit(true, { quota: quota.usage, error: quota.error, models }, "");
@@ -406,7 +417,7 @@ function cmdConversations(argv) {
   for (const r of listRunsReconciled(repoRoot)) {
     if (r.conversationId && !seen.has(r.conversationId)) seen.set(r.conversationId, r);
   }
-  const listed = runCommand(agyBin(), ["conversations", "list"], { timeoutMs: 30000 });
+  const listed = runCommand(agyBin(), ["conversations", "list"], { timeoutMs: 30000, env: agyEnv() });
   const agyRows = listed.status === 0 ? parseConversationList(listed.stdout) : new Map();
   const items = [...seen.entries()].map(([id, r]) => ({ conversationId: id, lastRun: r.id, kind: r.kind, write: r.write, status: r.status, at: r.createdAt, agy: agyRows.get(id) ?? null }));
   if (options.json) {
@@ -462,7 +473,7 @@ function cmdCheck(argv) {
   const nodeOk = nodeSupported();
   items.push({ name: "node", ok: nodeOk, required: true, detail: nodeOk ? `v${process.versions.node}` : `v${process.versions.node} is older than 22` });
 
-  const version = runCommand(agyBin(), ["--version"], { timeoutMs: 30000 });
+  const version = runCommand(agyBin(), ["--version"], { timeoutMs: 30000, env: agyEnv() });
   let agyOk = false;
   if (version.error) {
     items.push({ name: "agy", ok: false, required: true, detail: `not found (${agyBin()}); install the Antigravity CLI` });
@@ -489,7 +500,7 @@ function cmdCheck(argv) {
       const empty = quota.usage.groups.some((g) => g.buckets.some((b) => b.remainingFraction <= 0));
       items.push({ name: "quota", ok: !empty, required: false, detail: parts.join(", ") || "no buckets reported" });
     }
-    const listed = runCommand(agyBin(), ["models"], { timeoutMs: 30000 });
+    const listed = runCommand(agyBin(), ["models"], { timeoutMs: 30000, env: agyEnv() });
     const models = listed.status === 0 ? parseModels(listed.stdout) : [];
     items.push({ name: "models", ok: models.length > 0, required: false, detail: models.length ? `${models.length} available` : "agy models listed none" });
   }
@@ -529,8 +540,9 @@ function cmdCheck(argv) {
 
 async function main(argv) {
   const [command, ...rest] = argv;
-  const stateIndex = rest.indexOf("--state-dir");
-  const stateInline = rest.find((token) => token.startsWith("--state-dir="));
+  const optionsPart = rest.includes("--") ? rest.slice(0, rest.indexOf("--")) : rest;
+  const stateIndex = optionsPart.indexOf("--state-dir");
+  const stateInline = optionsPart.find((token) => token.startsWith("--state-dir="));
   if (stateIndex >= 0) setStateDirOverride(rest[stateIndex + 1]);
   else if (stateInline) setStateDirOverride(stateInline.slice("--state-dir=".length));
   switch (command) {

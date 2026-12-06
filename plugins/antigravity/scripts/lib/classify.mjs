@@ -13,7 +13,8 @@
 //          │ no
 //          ▼
 //   worker abort before the prompt, no result event, non-zero exit,
-//   killed by a signal, status != SUCCESS, finished_reason error|interrupted
+//   killed by a signal, status != SUCCESS, finished_reason error|interrupted,
+//   read-only breach (guard.compareFingerprints: agy wrote or ran a command)
 //                                                          ──any──────────► 3 failed
 //          │ none
 //          ▼
@@ -32,6 +33,8 @@
 // `denials` holds the denials that count toward the status; `policyBlocked`
 // holds the expected read-only policy denials of review/critique/import runs.
 // The two lists are disjoint. Rule 4 looks at both.
+// A read-only breach is a rule 3 failure; when rules 1-2 decide first, the
+// breach reasons are still added to their reasons.
 
 /** @typedef {'read'|'write'|'command'|'url'|'mcp'|'other'} StepKind */
 /** @typedef {{ source: 'step'|'denied_actions'|'stderr', action: StepKind, target: string|null, message: string|null }} Denial */
@@ -43,6 +46,8 @@ const READ_ONLY_POLICY_ACTIONS = new Set(["command", "url", "mcp", "write"]);
 
 // Run kinds whose expected policy denials do not count (E25).
 const POLICY_EXEMPT_KINDS = new Set(["review", "critique", "import"]);
+
+export const BREACH_REASON = "read-only breach: agy changed files during a read-only run";
 
 /**
  * Map an agy permission action name (or a StepKind) to a StepKind.
@@ -180,11 +185,13 @@ function failureReasons(model, abort, exit) {
  * @param {{ model: object|null, kind: 'review'|'critique'|'import'|'delegate', write: boolean,
  *           stop: { reason: 'stop'|'session-end'|'timeout' }|null,
  *           abort: { code: string, message: string }|null,
- *           exit: { code: number|null, signal: string|null }|null }} input
+ *           exit: { code: number|null, signal: string|null }|null,
+ *           breach?: { reasons: string[] }|null }} input
+ *   `breach`: the read-only guard found a breach (compareFingerprints `breachReasons`); null otherwise.
  * @returns {{ status: 'cancelled'|'timed-out'|'failed'|'blocked'|'partial'|'completed',
  *             reasons: string[], denials: Denial[], policyBlocked: Denial[], warnings: string[] }}
  */
-export function classify({ model = null, kind, write = false, stop = null, abort = null, exit = null } = {}) {
+export function classify({ model = null, kind, write = false, stop = null, abort = null, exit = null, breach = null } = {}) {
   const warnings = [];
   const unknown = unknownEventsWarning(model);
   if (unknown) warnings.push(unknown);
@@ -200,25 +207,28 @@ export function classify({ model = null, kind, write = false, stop = null, abort
     if (exempt && READ_ONLY_POLICY_ACTIONS.has(d.action)) policyBlocked.push(d);
     else denials.push(d);
   }
+  const breachReasons = breach ? [BREACH_REASON, ...(Array.isArray(breach.reasons) ? breach.reasons : [])] : [];
   const done = (status, reasons) => ({ status, reasons, denials, policyBlocked, warnings });
+  // rules 1-2 decide first, but a breach is always listed
+  const early = (status, reason) => done(status, [reason, ...breachReasons]);
 
   // Rules 1-2: the worker's own stop record decides first.
   if (stop) {
-    if (stop.reason === "timeout") return done("timed-out", ["the wall-clock limit expired and the worker stopped agy"]);
-    if (stop.reason === "session-end") return done("cancelled", ["the Claude Code session ended"]);
-    if (stop.reason === "stop") return done("cancelled", ["stopped with the stop command"]);
-    return done("cancelled", [`stopped by the worker (${String(stop.reason)})`]);
+    if (stop.reason === "timeout") return early("timed-out", "the wall-clock limit expired and the worker stopped agy");
+    if (stop.reason === "session-end") return early("cancelled", "the Claude Code session ended");
+    if (stop.reason === "stop") return early("cancelled", "stopped with the stop command");
+    return early("cancelled", `stopped by the worker (${String(stop.reason)})`);
   }
   const result = model ? model.result : null;
   if (result && result.finishedReason === "print_timeout") {
-    return done("timed-out", ["agy's print timeout fired (finished_reason print_timeout)"]);
+    return early("timed-out", "agy's print timeout fired (finished_reason print_timeout)");
   }
   if (model && model.stderr && model.stderr.printTimeout) {
-    return done("timed-out", ["agy reported a print timeout on stderr"]);
+    return early("timed-out", "agy reported a print timeout on stderr");
   }
 
-  // Rule 3: failed.
-  const failed = failureReasons(model, abort, exit);
+  // Rule 3: failed (agy failures first, then a read-only breach).
+  const failed = [...failureReasons(model, abort, exit), ...breachReasons];
   if (failed.length) return done("failed", failed);
 
   // Rule 4: blocked, every run kind.

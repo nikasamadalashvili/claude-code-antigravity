@@ -5,13 +5,13 @@
   },
   "metadata": {
     "description": "Unofficial bridge from Claude Code to Google's Antigravity CLI (agy) for review, critique and delegation. Not affiliated with or endorsed by Google.",
-    "version": "0.1.0"
+    "version": "0.1.1"
   },
   "plugins": [
     {
       "name": "antigravity",
       "description": "Unofficial bridge from Claude Code to Google's Antigravity CLI (agy): review, critique, delegate and hand off work on your own subscription. Not affiliated with or endorsed by Google.",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "author": {
         "name": "nikasamadalashvili"
       },

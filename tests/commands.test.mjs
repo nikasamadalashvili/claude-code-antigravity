@@ -96,6 +96,14 @@ test("a read-only run whose agy writes an already-modified file shows the breach
   fs.appendFileSync(target, "\n# user edit\n");
   const r = bridge(repo, { ...env, FAKE_AGY_WRITE_PATH: target }, ["review"]);
   assert.match(r.stdout, /READ-ONLY BREACH/);
+  // review M1: the breach changes the status, not only the banner
+  assert.match(r.stdout, /# Antigravity review: FAILED/);
+  assert.equal(r.code, 1, "the bridge exits 1 for a failed run");
+  const id = /Run (\S+) started/.exec(r.stdout)[1];
+  const record = JSON.parse(bridge(repo, env, ["show", id, "--json"]).stdout);
+  assert.equal(record.status, "failed");
+  assert.match(record.result.reasons.join("\n"), /read-only breach: agy changed files during a read-only run/);
+  assert.equal(record.result.readOnly.breach, true);
 });
 
 test("critique carries the focus text, apostrophes included", (t) => {

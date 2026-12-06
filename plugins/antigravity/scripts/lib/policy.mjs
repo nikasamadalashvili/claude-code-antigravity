@@ -204,17 +204,185 @@ export function readSavedPermissions(settingsPath = defaultSettingsPath()) {
   };
 }
 
+// ---------------------------------------------------------------- workspace agy config (E4, review M3)
+// Doc citations for every location: _session/build/fix-M3.md.
+
+// Folder names agy reads workspace customizations from (customization-discovery.md:11, :29).
+const CUSTOMIZATION_DIRS = Object.freeze([".agents", ".agent", "_agents", "_agent"]);
+// Files whose presence in such a folder can make agy run code: hooks, MCP servers, and the manifests
+// that load plugins and custom agents from other folders (customization-discovery.md:22-23, :79).
+const CONFIG_FILES = Object.freeze(["hooks.json", "mcp_config.json", "plugins.json", "agents.json"]);
+// Custom agent frontmatter keys that start hooks or MCP servers or load more plugins or agents
+// (subagents.md:54-55, changelog.md:1076, :3012, :3542). Matches block and flow keys; a false match only refuses.
+const AGENT_CODE_KEY = /(?:^|[{,])[ \t-]*["']?(?:hooks|mcpServers|plugins|agents)["']?[ \t]*:/m;
+
+function addOnce(found, p) {
+  if (!found.includes(p)) found.push(p);
+}
+
 /**
- * Workspace agy config that agy runs itself and `--settings` cannot turn off (E4).
+ * What is at `p`, without following a link out of `tree` (a canonical folder).
+ * @returns {"missing"|"dir"|"file"|"other"|"outside"|"unreadable"}
+ */
+function probe(p, tree) {
+  let st;
+  try {
+    st = fs.lstatSync(p);
+  } catch (err) {
+    return err && (err.code === "ENOENT" || err.code === "ENOTDIR") ? "missing" : "unreadable";
+  }
+  let real;
+  try {
+    real = fs.realpathSync.native(p);
+  } catch {
+    return "outside"; // a dangling or looping link is not followed
+  }
+  if (real !== tree && !isInside(real, tree)) return "outside";
+  if (st.isSymbolicLink()) {
+    try {
+      st = fs.statSync(real);
+    } catch {
+      return "unreadable";
+    }
+  }
+  return st.isDirectory() ? "dir" : st.isFile() ? "file" : "other";
+}
+
+// Entries of folder `dir` as [path, kind] pairs. A folder that leaves `tree` or cannot be listed is
+// added to `found` and gives no entries.
+function entries(dir, tree, found) {
+  const kind = probe(dir, tree);
+  if (kind === "missing" || kind === "file") return [];
+  if (kind !== "dir") {
+    addOnce(found, dir);
+    return [];
+  }
+  let names;
+  try {
+    names = fs.readdirSync(dir).sort();
+  } catch {
+    addOnce(found, dir);
+    return [];
+  }
+  return names.map((n) => [path.join(dir, n), probe(path.join(dir, n), tree)]);
+}
+
+// True when a custom agent file's frontmatter has a code-running key, or the file cannot be read.
+function agentRunsCode(file) {
+  let text;
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch {
+    return true;
+  }
+  const lines = text.replace(/^﻿/, "").trimStart().split(/\r?\n/);
+  if (lines[0].trim() !== "---") return false; // no frontmatter, so no keys
+  const end = lines.findIndex((l, i) => i > 0 && /^(?:---|\.\.\.)\s*$/.test(l));
+  return AGENT_CODE_KEY.test(lines.slice(1, end === -1 ? undefined : end).join("\n"));
+}
+
+// One customization folder, such as <root>/.agents: hooks, MCP servers, manifests, every plugin folder
+// (a plugin can bundle hooks and MCP servers, customization-discovery.md:25) and code-running custom agents.
+function checkFolder(folder, tree, found) {
+  const kind = probe(folder, tree);
+  if (kind === "missing" || kind === "file") return;
+  if (kind !== "dir") return addOnce(found, folder);
+  for (const name of CONFIG_FILES) {
+    const p = path.join(folder, name);
+    if (probe(p, tree) !== "missing") addOnce(found, p);
+  }
+  for (const [p, k] of entries(path.join(folder, "plugins"), tree, found)) {
+    if (k !== "missing" && k !== "file") addOnce(found, p);
+  }
+  for (const [p, k] of entries(path.join(folder, "agents"), tree, found)) {
+    if (k === "file") {
+      if (p.endsWith(".md") && agentRunsCode(p)) addOnce(found, p);
+    } else if (k === "dir") {
+      const file = path.join(p, "agent.md");
+      const fk = probe(file, tree);
+      if (fk === "file" ? agentRunsCode(file) : fk !== "missing" && fk !== "dir") addOnce(found, file);
+    } else if (k !== "missing") addOnce(found, p);
+  }
+}
+
+// The folder a repo-defined `personal_customization_dir` points to (customization-discovery.md:165-173),
+// or null. A config that cannot be read or parsed, or that points outside `level`, is added to `found`.
+function personalFolder(config, level, user, found) {
+  const kind = probe(config, level);
+  if (kind === "missing" || kind === "dir") return null;
+  let json;
+  try {
+    if (kind !== "file") throw new Error(kind);
+    json = JSON.parse(fs.readFileSync(config, "utf8").replace(/^﻿/, ""));
+  } catch {
+    addOnce(found, config);
+    return null;
+  }
+  if (!json || typeof json !== "object" || Array.isArray(json)) return null;
+  const dir = json.personal_customization_dir;
+  if (dir === undefined || dir === null) return null;
+  const target = typeof dir === "string" ? path.resolve(level, dir.replaceAll("{user}", user)) : null;
+  if (target === null || (target !== level && !isInside(target, level))) {
+    addOnce(found, config);
+    return null;
+  }
+  return target;
+}
+
+// One folder level: the four folder names, then the personal folder named by `.gemini/config.json` or
+// by the older `<folder>/settings.json` (changelog.md:1079). Links out of `level` are named, not followed.
+function checkLevel(level, user, found) {
+  for (const name of CUSTOMIZATION_DIRS) checkFolder(path.join(level, name), level, found);
+  const configs = [path.join(level, ".gemini", "config.json"), ...CUSTOMIZATION_DIRS.map((n) => path.join(level, n, "settings.json"))];
+  for (const config of configs) {
+    const target = personalFolder(config, level, user, found);
+    if (target === null) continue;
+    const kind = probe(target, level);
+    if (kind === "dir") {
+      for (const name of CUSTOMIZATION_DIRS) checkFolder(path.join(target, name), level, found);
+    } else if (kind !== "missing" && kind !== "file") addOnce(found, target);
+  }
+}
+
+// `{user}` as agy fills it in: USER (USERNAME on Windows), else the OS account name.
+function currentUser() {
+  const env = process.platform === "win32" ? process.env.USERNAME : process.env.USER;
+  if (env) return env;
+  try {
+    return os.userInfo().username;
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Workspace agy config that agy loads itself and `--settings` cannot turn off (E4, review M3): in each
+ * root and each parent folder up to and including the home directory (none when the root is outside it),
+ * the folders `.agents`, `.agent`, `_agents` and `_agent` holding `hooks.json`, `mcp_config.json`,
+ * `plugins.json`, `agents.json`, any `plugins/<folder>/`, or a custom agent that declares hooks, MCP
+ * servers, plugins or agents; plus the same inside a repo-defined personal folder. Never throws: what
+ * cannot be read, or is a link out of the folder level being checked, is named as found.
  * @param {string[]} roots
+ * @param {{ home?: string, user?: string }} [opts]
  * @returns {string[]} absolute paths found
  */
-export function findWorkspaceConfig(roots = []) {
+export function findWorkspaceConfig(roots = [], { home = os.homedir(), user = currentUser() } = {}) {
   const found = [];
+  const homeReal = home ? canonical(home) : null;
+  const seen = new Set();
   for (const root of roots ?? []) {
-    for (const name of ["hooks.json", "mcp_config.json"]) {
-      const p = path.join(path.resolve(root), ".agents", name);
-      if (fs.existsSync(p) && !found.includes(p)) found.push(p);
+    const start = canonical(root);
+    const levels = [start];
+    if (homeReal && isInside(start, homeReal)) {
+      for (let dir = path.dirname(start); ; dir = path.dirname(dir)) {
+        levels.push(dir);
+        if (dir === homeReal || dir === path.dirname(dir)) break;
+      }
+    }
+    for (const level of levels) {
+      if (seen.has(level)) continue;
+      seen.add(level);
+      checkLevel(level, user, found);
     }
   }
   return found;

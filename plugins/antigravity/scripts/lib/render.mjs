@@ -139,8 +139,8 @@ export function renderRunResult(record, { bridgePath } = {}) {
   if (record.meta?.target) lines.push(`Target: ${record.meta.target}`);
 
   if (r.readOnly?.breach) {
+    // the reasons themselves are listed once, under "Why:" (classify adds them)
     lines.push("", "!!! READ-ONLY BREACH: agy changed files during a read-only run !!!");
-    for (const reason of r.readOnly.breachReasons ?? []) lines.push(`- ${reason}`);
   }
 
   if (r.reasons?.length) lines.push("", "Why:", ...r.reasons.map((x) => `- ${x}`));

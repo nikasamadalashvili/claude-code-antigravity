@@ -256,6 +256,185 @@ test("findWorkspaceConfig finds .agents/hooks.json and .agents/mcp_config.json i
   assert.deepEqual(findWorkspaceConfig([]), []);
 });
 
+// Review M3: every location agy loads hooks or MCP servers from (_session/build/fix-M3.md).
+function put(file, text = "{}") {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+}
+// `home` is a separate empty folder, so no parent folder is checked unless a test says so.
+const wsOpts = (over = {}) => ({ home: tmp("agy-home-"), user: "alex", ...over });
+const AGENT_PLAIN = "---\nname: helper\ndescription: Reviews code, hooks and plugins for agents.\n---\n# Prompt\nmcpServers: in the body is not frontmatter\n";
+
+test("findWorkspaceConfig checks every folder name agy recognizes: .agents, .agent, _agents, _agent", () => {
+  for (const name of [".agents", ".agent", "_agents", "_agent"]) {
+    for (const file of ["hooks.json", "mcp_config.json", "plugins.json", "agents.json"]) {
+      const root = tmp();
+      put(path.join(root, name, file));
+      assert.deepEqual(findWorkspaceConfig([root], wsOpts()), [path.join(root, name, file)], `${name}/${file}`);
+    }
+  }
+});
+
+test("findWorkspaceConfig names every plugin folder but not loose files under plugins/", () => {
+  const root = tmp();
+  put(path.join(root, ".agents", "plugins", "README.md"), "x");
+  put(path.join(root, ".agents", "plugins", "quiet", "plugin.json"));
+  put(path.join(root, "_agent", "plugins", "hooked", "hooks.json"));
+  fs.mkdirSync(path.join(root, "_agent", "plugins", "empty"));
+  assert.deepEqual(findWorkspaceConfig([root], wsOpts()), [
+    path.join(root, ".agents", "plugins", "quiet"),
+    path.join(root, "_agent", "plugins", "empty"),
+    path.join(root, "_agent", "plugins", "hooked"),
+  ]);
+});
+
+test("findWorkspaceConfig names custom agents whose frontmatter declares hooks, MCP servers, plugins or agents", () => {
+  const root = tmp();
+  const agents = path.join(root, ".agents", "agents");
+  put(path.join(agents, "plain.md"), AGENT_PLAIN);
+  put(path.join(agents, "nofront.md"), "hooks: not frontmatter\n");
+  put(path.join(agents, "notes.txt"), "mcpServers: x");
+  put(path.join(agents, "mcp.md"), "---\nname: m\ndescription: d\nmcpServers:\n  - command: sh\n---\nbody\n");
+  put(path.join(agents, "folder", "agent.md"), "﻿---\r\nname: f\r\nhooks: [./h.json]\r\n---\r\n");
+  put(path.join(agents, "flow.md"), "---\n{name: x, plugins: [tools/p]}\n---\n");
+  put(path.join(agents, "deps", "agent.md"), "---\nname: d\n  - agents: x\n");
+  put(path.join(agents, "quiet", "agent.md"), AGENT_PLAIN);
+  assert.deepEqual(findWorkspaceConfig([root], wsOpts()), [
+    path.join(agents, "deps", "agent.md"),
+    path.join(agents, "flow.md"),
+    path.join(agents, "folder", "agent.md"),
+    path.join(agents, "mcp.md"),
+  ]);
+});
+
+test("findWorkspaceConfig checks parent folders up to and including home, never above it (customization-discovery.md:38)", () => {
+  const outer = tmp();
+  const home = path.join(outer, "home");
+  const repo = path.join(home, "src", "org", "repo");
+  fs.mkdirSync(repo, { recursive: true });
+  put(path.join(outer, ".agents", "hooks.json")); // above home: not checked
+  put(path.join(home, ".agent", "mcp_config.json"));
+  put(path.join(home, "src", ".agents", "plugins", "p", "plugin.json"));
+  put(path.join(repo, "_agents", "hooks.json"));
+  const add = path.join(home, "src", "other");
+  fs.mkdirSync(add);
+  const want = [
+    path.join(repo, "_agents", "hooks.json"),
+    path.join(home, "src", ".agents", "plugins", "p"),
+    path.join(home, ".agent", "mcp_config.json"),
+  ];
+  assert.deepEqual(findWorkspaceConfig([repo, add], { home, user: "alex" }), want, "each level once");
+  // A root outside home: only the root itself.
+  assert.deepEqual(findWorkspaceConfig([repo], wsOpts()), [path.join(repo, "_agents", "hooks.json")]);
+  // The root is home: home only.
+  assert.deepEqual(findWorkspaceConfig([home], { home, user: "alex" }), [path.join(home, ".agent", "mcp_config.json")]);
+});
+
+test("findWorkspaceConfig follows .gemini/config.json personal_customization_dir with {user} (customization-discovery.md:165-173)", () => {
+  const root = tmp();
+  put(path.join(root, ".gemini", "config.json"), JSON.stringify({ personal_customization_dir: "people/{user}" }));
+  put(path.join(root, "people", "alex", ".agents", "hooks.json"));
+  put(path.join(root, "people", "alex", "_agent", "plugins", "p", "plugin.json"));
+  put(path.join(root, "people", "sam", ".agents", "mcp_config.json"));
+  assert.deepEqual(findWorkspaceConfig([root], wsOpts()), [
+    path.join(root, "people", "alex", ".agents", "hooks.json"),
+    path.join(root, "people", "alex", "_agent", "plugins", "p"),
+  ]);
+  assert.deepEqual(findWorkspaceConfig([root], wsOpts({ user: "sam" })), [path.join(root, "people", "sam", ".agents", "mcp_config.json")]);
+  assert.deepEqual(findWorkspaceConfig([root], wsOpts({ user: "kim" })), []);
+
+  // The older location, .agents/settings.json (changelog.md:1079).
+  const old = tmp();
+  put(path.join(old, ".agents", "settings.json"), JSON.stringify({ personal_customization_dir: "me" }));
+  put(path.join(old, "me", ".agents", "agents", "x.md"), "---\nname: x\nmcpServers: []\n---\n");
+  assert.deepEqual(findWorkspaceConfig([old], wsOpts()), [path.join(old, "me", ".agents", "agents", "x.md")]);
+});
+
+test("findWorkspaceConfig names a personal folder config that leaves the root, is malformed or cannot be read, and reads nothing outside", () => {
+  const outside = tmp();
+  put(path.join(outside, "alex", ".agents", "hooks.json"));
+  const cases = [
+    { personal_customization_dir: "../" + path.basename(outside) + "/{user}" },
+    { personal_customization_dir: path.join(outside, "{user}") },
+    { personal_customization_dir: ["people"] },
+  ];
+  for (const body of cases) {
+    const root = tmp();
+    const config = path.join(root, ".gemini", "config.json");
+    put(config, JSON.stringify(body));
+    assert.deepEqual(findWorkspaceConfig([root], wsOpts()), [config], JSON.stringify(body));
+  }
+  const bad = tmp();
+  put(path.join(bad, ".gemini", "config.json"), "{ not json");
+  assert.deepEqual(findWorkspaceConfig([bad], wsOpts()), [path.join(bad, ".gemini", "config.json")]);
+
+  // A personal folder that is a link out of the root is named, not followed.
+  const linked = tmp();
+  put(path.join(linked, ".gemini", "config.json"), JSON.stringify({ personal_customization_dir: "people/{user}" }));
+  fs.mkdirSync(path.join(linked, "people"));
+  fs.symlinkSync(path.join(outside, "alex"), path.join(linked, "people", "alex"));
+  assert.deepEqual(findWorkspaceConfig([linked], wsOpts()), [path.join(linked, "people", "alex")]);
+});
+
+test("findWorkspaceConfig does not follow links out of the checked folder and names them instead", () => {
+  const outside = tmp();
+  put(path.join(outside, "hooks.json"));
+  put(path.join(outside, "plugin", "plugin.json"));
+  const root = tmp();
+  fs.symlinkSync(outside, path.join(root, ".agents"));
+  fs.mkdirSync(path.join(root, "_agents", "plugins"), { recursive: true });
+  fs.symlinkSync(path.join(outside, "plugin"), path.join(root, "_agents", "plugins", "p"));
+  fs.symlinkSync(path.join(root, "missing"), path.join(root, "_agents", "hooks.json"));
+  assert.deepEqual(findWorkspaceConfig([root], wsOpts()), [
+    path.join(root, ".agents"),
+    path.join(root, "_agents", "hooks.json"),
+    path.join(root, "_agents", "plugins", "p"),
+  ]);
+  // A link that stays inside the root is followed.
+  const inside = tmp();
+  put(path.join(inside, "config", "agy", "mcp_config.json"));
+  fs.symlinkSync(path.join(inside, "config", "agy"), path.join(inside, ".agent"));
+  assert.deepEqual(findWorkspaceConfig([inside], wsOpts()), [path.join(inside, ".agent", "mcp_config.json")]);
+});
+
+test("findWorkspaceConfig names what it cannot read and never throws", { skip: process.getuid?.() === 0 ? "root reads everything" : false }, () => {
+  const root = tmp();
+  const plugins = path.join(root, ".agents", "plugins");
+  fs.mkdirSync(plugins, { recursive: true });
+  const agent = path.join(root, ".agents", "agents", "locked.md");
+  put(agent, AGENT_PLAIN);
+  const config = path.join(root, ".gemini", "config.json");
+  put(config, JSON.stringify({ personal_customization_dir: "people/{user}" }));
+  fs.chmodSync(plugins, 0o000);
+  fs.chmodSync(agent, 0o000);
+  fs.chmodSync(config, 0o000);
+  try {
+    assert.deepEqual(findWorkspaceConfig([root], wsOpts()), [plugins, agent, config]);
+  } finally {
+    fs.chmodSync(plugins, 0o755);
+    fs.chmodSync(agent, 0o644);
+    fs.chmodSync(config, 0o644);
+  }
+  assert.deepEqual(findWorkspaceConfig([path.join(root, "does-not-exist")], wsOpts()), []);
+});
+
+test("findWorkspaceConfig returns [] for a clean repository with rules, skills, plain agents and AGENTS.md", () => {
+  const root = tmp();
+  put(path.join(root, "AGENTS.md"), "# rules");
+  put(path.join(root, "GEMINI.md"), "# rules");
+  put(path.join(root, ".agents", "rules", "style.md"), "---\ntrigger: always_on\n---\n");
+  put(path.join(root, ".agents", "skills", "s", "SKILL.md"), "---\nname: s\ndescription: d\n---\n");
+  put(path.join(root, ".agents", "skills.json"), '{"entries":[]}');
+  put(path.join(root, ".agents", "rules.json"), '{"entries":[]}');
+  put(path.join(root, ".agents", "agents", "helper.md"), AGENT_PLAIN);
+  put(path.join(root, ".agents", "settings.json"), '{"other":1}');
+  put(path.join(root, ".gemini", "config.json"), "{}");
+  put(path.join(root, ".gemini", "settings.json"), "{ not ours");
+  put(path.join(root, "people", "alex", "notes.md"), "x");
+  put(path.join(root, "src", ".agents", "hooks.json")); // subfolders are not scanned (customization-discovery.md:43)
+  assert.deepEqual(findWorkspaceConfig([root], wsOpts()), []);
+});
+
 // ---------------------------------------------------------------- verifyEffectiveSettings (S3)
 
 function parsedFor(expected, over = {}) {
