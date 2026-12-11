@@ -2,21 +2,66 @@
 
 [Back to the README](../README.md)
 
-- **Platforms.** macOS and Linux only. Windows is not supported in v1: stop and timeout rely on POSIX process groups. Live runs were verified on macOS; Linux is covered in CI with a fake `agy` only.
-- **Sandboxed git and global git includes.** agy's sandbox cannot read files outside the workspace, including files your global git config includes (for example `includeIf … path = ~/.config/git/work.inc`). git commands inside a write run then fail with "unable to access … Operation not permitted". `check` warns about this. The bridge does not change your git config.
-- **Tools the read-only rules cannot cover.** agy's permission actions are `read_file`, `write_file`, `read_url`, `execute_url`, `command`, `unsandboxed` and `mcp`. Tools such as `search_web`, `generate_image`, `schedule`, `send_message` and `manage_inbox` have no permission action, so no deny rule reaches them. Whether `read_url(*)` gates `search_web` is not documented.
-- **Your own agy hooks and MCP servers.** User-installed global and plugin-level agy hooks and MCP servers still run during read-only runs; only workspace ones are refused.
-- **The sandbox can be missing.** On machines without agy's terminal sandbox, `proceed-in-sandbox` behaves like `request-review`. A write run then stops before the prompt with a message pointing to <https://antigravity.google/docs/sandbox>.
-- **An aborted run still leaves an empty agy conversation.** agy creates the conversation before the bridge decides not to send the prompt.
+## What has not been tried
 
-## Running outside Claude Code's sandbox
+- **The bridge with the real `agy`.** The tests use a fake `agy`. The facts about `agy` below come from probes that drove `agy acp` directly, on one Mac with one account.
+- **The plugin files in a real Claude Code, Codex or Cursor.** A test starts the MCP server the way each file describes. For Codex that follows its source code, for Cursor the plugin documentation.
+- **OpenCode, Gemini CLI and Hermes.** They are untested.
+- **The tool time limits of Codex and Cursor.** The wait of at most 110 seconds was chosen for Claude Code.
 
-Claude Code's Bash sandbox is off by default. If you turned it on, the bridge cannot write its state folder or agy's settings folder, and agy cannot start its own sandbox inside it. The bridge then refuses with "seems to run inside a sandbox".
+## What was measured on which `agy` version
 
-Let the bridge run outside the sandbox with `sandbox.excludedCommands` in your Claude Code settings. Entries use the same syntax as a `Bash(...)` permission rule and match the command as Claude runs it, for example:
+`agy` updates itself, so a fact from one version may not hold on the next. Most rows are one run.
+
+| Behaviour of `agy` | Version |
+|---|---|
+| Denying the only open request ends the turn with no text | 1.5.28 and 1.5.29 |
+| Denying one of two requests from two subagents does not end the turn | 1.5.29 |
+| Two commands from one step are asked one after the other | 1.5.29 |
+| `default` mode writes new files without asking: in the workspace, outside it, and from a subagent | 1.5.29 |
+| `default` mode asks before it edits an existing file | 1.5.28 |
+| `/plan` writes its plan file and ends the turn. In `default` mode it asked first, in `accept-edits` it did not | 1.5.28 (`default`), 1.5.29 (`accept-edits`) |
+| A steer does not stop the running command | 1.5.28 |
+| A steer while a request is open is refused | 1.5.28 |
+| A request waits at least 65 seconds for its answer | 1.5.28 |
+| Cancelling stops a running `sleep 60` | 1.5.28 |
+| Continuing a conversation keeps its memory and resets model, level and mode | 1.5.28 |
+| A declined question lets the turn go on | 1.5.28 |
+
+Not measured: denying a file write, what `agy` does after a plan is approved, whether `agy` runs the second command in `/plan /goal x`, and whether the bridge finds every background command.
+
+The bridge accepts `agy` 1.5.28 and newer. The measured version is 1.5.28, so 1.5.29 also gets `agy_version_untested: true`.
+
+## Not a safety barrier
+
+- **`default` mode is not read-only.** It wrote new files without asking (see above), and `plan` mode was not checked. After a review, compare `git status` and `git diff` with their state before it.
+- **The write lock covers only `accept-edits` turns of this bridge.** It does not stop `default` and `plan` sessions, `agy` in a terminal, or any other program.
+- **The caller decides.** The bridge passes requests on. It does not judge whether a command is dangerous, and it runs `agy` without its sandbox.
+- **A prompt that is cut off is not undone.** Files may be partly changed.
+
+## Not supported
+
+- **Linux and Windows.** The bridge needs macOS and returns `PLATFORM_UNSUPPORTED` elsewhere.
+- **The mode `auto`.** It is refused with `MODE_UNSUPPORTED`, because `git status` was not measured in it.
+- **`/schedule`.** Its timer stops when the session sleeps, so it is refused.
+- **Copying (forking) a session, and a live event stream.** Poll with `cursor` instead.
+- **MCP Elicitation, Sampling, Tasks and Apps, MCP over HTTP, and A2A.**
+- **JSON-RPC batches** (several messages in one array), also for MCP `2025-03-26`, which asks servers to accept them.
+
+## Sandboxes
+
+- **Codex.** Shell commands in its sandbox may not be able to open Unix sockets ([openai/codex#25416](https://github.com/openai/codex/issues/25416)). This was not measured here. Use the MCP server.
+- **Claude Code.** Use the MCP server of the plugin. If you run `agy-bridge` in the Bash tool with Claude Code's sandbox on, the sandbox can block the socket or the state folder. You can exclude the command in your settings (see <https://code.claude.com/docs/en/sandboxing>):
 
 ```json
-{ "sandbox": { "excludedCommands": ["node *antigravity-bridge.mjs *"] } }
+{ "sandbox": { "excludedCommands": ["agy-bridge *", "node *agy-bridge.mjs *"] } }
 ```
 
-Without that, Claude may retry the command with `dangerouslyDisableSandbox`, which asks you first in the default permission mode. Source: <https://code.claude.com/docs/en/sandboxing>.
+## Other limits
+
+- **Waiting for a person.** A turn and its open requests are cancelled after 15 minutes in which nobody polls or replies. The harness must keep polling while you think.
+- **Quota is checked before a prompt, not during a turn.** A long turn can use up the rest. `agy` may then spend paid AI credits if its setting `useG1Credits` is on. It is off by default according to `agy`'s documentation, and the bridge does not read it.
+- **Codex passes only a short list of variables to an MCP server**, for example `PATH` and `HOME` (read in its source, `main`, 2026-12-11, `codex-rs/rmcp-client/src/utils.rs`; not measured with a real Codex). So `agy` in a session that Codex starts or wakes has no `SSH_AUTH_SOCK`, and `git push` over SSH finds no agent. If your shell sets `XDG_STATE_HOME` or `ANTIGRAVITY_BRIDGE_STATE`, Codex uses another state folder than the other harnesses, and one of them gets `STATE_DIR_MISMATCH`. The `env_vars` line in the [Codex setup](../README.md#codex) passes these three on. `codex mcp add` and the plugin's `.mcp.json` do not set it.
+- **`system_prompt_append`** may change how `agy` counts usage ([antigravity-cli#2037](https://github.com/google-antigravity/antigravity-cli/issues/2037)). The question is open there. The bridge sends it only when the caller passes it. If `agy` does not offer it, the session runs without it and the result has the warning `system_prompt_append_unsupported`.
+- **An empty conversation can stay in `agy`** when a start is cancelled or times out while `agy` is creating the conversation.
+- **The path of the socket** must be shorter than 104 bytes. A longer `AGY_BRIDGE_SOCKET_DIR` gives `SOCKET_PATH_TOO_LONG`.

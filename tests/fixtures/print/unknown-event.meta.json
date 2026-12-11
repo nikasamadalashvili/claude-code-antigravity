@@ -1,8 +1,0 @@
-{
-  "source": "P4c-git-read-cause + 1 synthetic line",
-  "expect": "completed + unknown-events warning",
-  "synthetic": true,
-  "exit": {
-    "code": 0
-  }
-}

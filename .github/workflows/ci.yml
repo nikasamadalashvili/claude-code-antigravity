@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [macos-latest]
         node: [22, 24]
     steps:
       - uses: actions/checkout@v7
@@ -40,7 +40,7 @@ jobs:
         run: npm install -g @anthropic-ai/claude-code@2.1.335
       - name: Validate marketplace and plugin manifests
         run: claude plugin validate --strict .
-      - name: Validate plugin skills, agent and hooks
+      - name: Validate plugin skill and MCP manifest
         run: claude plugin validate --strict plugins/antigravity
       - name: Check manifest versions agree
         run: node scripts/bump-version.mjs --check

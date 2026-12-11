@@ -2,37 +2,124 @@
 
 [Back to the README](../README.md)
 
+`agy` offers the Agent Client Protocol (ACP): another program can start `agy acp`, send prompts and answer its requests. The bridge is such a program. A daemon runs `agy` and keeps the sessions. The command line tool and the MCP server are thin: they pass a call to the daemon and return its answer.
+
 ```mermaid
 flowchart TD
-    A["/antigravity:review or :delegate"] --> B["bridge starts a detached worker<br/>prints the run id and stop command"]
-    B --> C["worker checks agy version, quota,<br/>workspace config; takes a snapshot"]
-    C --> D["agy starts with generated --settings<br/>and sends init before reading stdin"]
-    D --> E{"permissions agy applied<br/>match the profile?"}
-    E -- no --> F["run fails<br/>the prompt is never sent"]
-    E -- yes --> G["prompt goes to agy on stdin"]
-    G --> H["agy events become a run model"]
-    H --> I["change check, leftover processes stopped,<br/>status: completed, partial, blocked, failed, timed-out or cancelled"]
+    H["Claude Code, Codex, Cursor, a terminal"]
+    CLI["agy-bridge (command line)"]
+    MCP["agy-bridge mcp (MCP server)"]
+    DAEMON["Daemon<br/>one for each macOS user"]
+    ACP1["agy acp<br/>session 1"]
+    ACP2["agy acp<br/>session 2"]
+    STATE["State folder<br/>sessions, quota, models"]
+
+    H --> CLI
+    H --> MCP
+    CLI -->|Unix socket| DAEMON
+    MCP -->|Unix socket| DAEMON
+    DAEMON --> ACP1
+    DAEMON --> ACP2
+    DAEMON --> STATE
 ```
 
-- The bridge is a plain Node CLI: `node plugins/antigravity/scripts/antigravity-bridge.mjs <command> [--json]`. It has no dependencies and works from any harness.
-- agy runs through its print transport: `agy --input-format stream-json --output-format stream-json`, one process per turn, with the prompt on stdin (never in argv).
-- **Read-only profile** (review, critique, import, delegate without `--write`): default mode pinned with `"agentMode": ""`, `--sandbox`, `--disable-slash-commands`, `toolPermission: request-review`, and deny rules `write_file(*)`, `command(*)`, `read_url(*)`, `execute_url(*)`, `mcp(*)`.
-- **Write profile** (delegate `--write`): `--mode accept-edits --sandbox`, `toolPermission: proceed-in-sandbox`. Edits inside the workspace and sandboxed commands run; commands outside the sandbox are denied. Writes to `<repo>/.git` are denied, and so are destructive commands (`git push`, `git reset`, `git checkout`, `git switch`, `git restore`, `git stash`, `git clean`, `rm -r`, `rm -rf`, `rm -fr`, `find … -delete`). Command rules match word by word, so variants such as `git -C . reset` can slip through; the snapshot below is the real protection.
-- **Your saved agy settings.** `--settings` replaces each permission list it names. So the bridge passes its own `allow` list (your saved allow rules do not apply to its runs), never passes `ask` (your saved ask rules stay, and can only make a run stricter), and passes a `deny` list that holds its rules plus every deny rule saved in `~/.gemini/antigravity-cli/settings.json`. The file is read, never changed.
-- **Start-up check.** agy prints its `init` event before it reads stdin. The worker then reads the effective-settings line from agy's log and compares the allow and deny lists, the tool permission and the agent mode with what it asked for. On any difference the prompt is never sent and the run fails. If agy stops logging that line (a newer agy), the run goes ahead with a "could not be verified" warning.
-- **Project permission grants.** agy can store per-project grants. If agy's log reports any for the run's project, the run refuses to start; `--accept-saved-allows` runs anyway with a warning.
-- **Workspace agy config.** agy runs hooks, MCP servers and plugins from a repository's customization folders, and `--settings` cannot turn them off. So a run refuses to start when the workspace, an `--add-dir` root or a parent folder up to your home folder has any of these, and names them: `hooks.json`, `mcp_config.json`, `plugins.json`, `agents.json` or any folder under `plugins/`, inside `.agents/`, `.agent/`, `_agents/` or `_agent/`; a custom agent that declares hooks, MCP servers, plugins or agents; or a personal customization folder named in `.gemini/config.json`. A link pointing out of the checked folder, or a file it cannot read, also refuses. `--allow-workspace-config` runs anyway with a warning.
-- **Change detection, read-only runs.** Before and after, the bridge records a hash of `git diff HEAD`, size, mtime, ctime and inode of every untracked and ignored file, and hashes of `.git/config`, `.git/hooks`, HEAD and the refs. A change caused by a write step or a command of agy's is shown as a **read-only breach**. Other changes are listed as "tree changed during run, cause unknown" (usually you or Claude editing at the same time). Ignored directories with more than 10,000 files (`node_modules` and similar) are skipped and listed as "not checked".
-- **Snapshot, write runs.** Before a write run the bridge stores `git stash create` under `refs/antigravity/<run-id>`, a tarball of untracked files (refused above 100 MB, naming the largest files), and the state of `.git/config`, `.git/hooks`, HEAD and the refs. `show` prints the restore commands. **Ignored files are not protected.** After the run, any change to git internals other than HEAD moving forward gives a "git internals changed" warning. The newest 20 `refs/antigravity/*` refs per repository are kept.
-- **Statuses.** The worker's own stop decides first (`cancelled`, `timed-out`). Then a failed agy turn is `failed`, and so is a read-only run that changed files (a read-only breach; the bridge exits 1); an empty answer with a denial is `blocked`; any other denial is `partial`, except that review, critique and import list denials of the read-only policy under "blocked by read-only policy" without changing the status; anything else is `completed`. Unknown agy event types are counted and reported as a warning.
-- **Leftover processes.** agy runs each command in its own process group, so killing agy's group misses them. The worker records agy's process tree while it runs and, after agy exits for any reason, stops every recorded process still alive. The result says how many it stopped. The worker also saves that list to the run folder, so if the worker itself dies, `runs`, `show`, `stop` and session end still stop what agy left behind.
-- **Subscription only.** agy is started without `GEMINI_API_KEY` or `GOOGLE_API_KEY` in its environment, so plugin runs never bill a Gemini API key. If your saved agy settings select the API-key provider, runs fail at startup instead.
-- **One run per agy process, many runs per repo.** There is no lock: concurrent write runs in one checkout can mix edits and undo each other. Use separate worktrees for parallel write work.
+**Words used here.** A *session* is one conversation with `agy`. A *turn* is everything from one prompt until `agy` stops. A *child* is the `agy acp` process of one session. A *caller* is the agent, script or person that uses the bridge.
 
-## State
+## The daemon
 
-Run records, logs and agy's per-run log live in `$XDG_STATE_HOME/antigravity-bridge` (default `~/.local/state/antigravity-bridge`), per repository. Override with `--state-dir` or `ANTIGRAVITY_BRIDGE_STATE`. Each new run deletes finished runs beyond the newest 50 in that repository, including their logs, prompts (which hold your diffs) and write-run tarballs; active runs are never deleted. Uninstalling the plugin leaves this folder; delete it by hand if you want the history gone:
+- The first call starts it. There is one for each macOS user, and it goes on when the harness or the MCP server ends.
+- It listens on a Unix socket in the temp folder that macOS gives each user (`getconf DARWIN_USER_TEMP_DIR`), not in `TMPDIR`, because harnesses set different `TMPDIR` values. Only your user can open it.
+- It starts `agy` with the environment of the `run` call, without `GEMINI_API_KEY` and `GOOGLE_API_KEY`. It keeps that environment in memory and writes it to no file.
+- Its state folder is fixed when it starts. A caller with another state folder gets `STATE_DIR_MISMATCH`.
+- A newer version of the bridge restarts it, but not while it is busy: a turn is active, a background command runs, or a request is open. Until then `daemon_upgrade_pending` is `true`. An older version never restarts it.
 
-```bash
-rm -rf ~/.local/state/antigravity-bridge
+## Sessions and turns
+
+Each session has two ids. `session_id` is made by the bridge and exists at once. `conversation_id` is `agy`'s own id and is `null` until `agy` has created the conversation.
+
+A new session goes through these steps. They run in the daemon, so a caller that stops waiting does not stop them.
+
+1. Check the parameters, the mode, the slash commands and the write lock. A refusal starts no `agy`.
+2. Check the `agy` version, start `agy acp`, create the conversation and set model, level and mode. After 60 seconds this fails with `STARTUP_TIMEOUT`.
+3. Check quota for the model that the session uses.
+4. Send the prompt.
+
+If a new session fails before step 4, its child is closed and the empty conversation is deleted.
+
+**Waiting.** `run` and `reply` return after at most 110 seconds (default 90). Claude Code moves an MCP call to the background after two minutes, according to its documentation. A longer turn returns `running`, and the caller polls. When the turn ends, the result has the whole answer.
+
+**Steering.** `run` with `steer: true` sends a prompt into the running turn. The command that is running is not stopped, and the text from before and after belongs to one answer.
+
+**Cancelling.** `cancel` works in every state. If the prompt was not sent yet, it is never sent. Otherwise the daemon tells `agy` to cancel, and closes the child if the turn does not end within 5 seconds.
+
+**Limits.** The daemon cancels a turn
+
+- after 15 minutes without contact, with `end_reason: "unattended"`. Contact is a `run` or `reply` on the session, also a poll. `status` does not count.
+- after 30 minutes of running, with `end_reason: "max_turn"`. `max_turn_seconds` changes this. Time spent waiting for an answer does not count.
+
+## Requests
+
+When `agy` asks for permission or asks a question, the waiting call returns with `waiting_permission` or `waiting_question` and the list `pending_requests`. The caller answers with `reply`.
+
+The daemon answers only two kinds of request by itself:
+
+- a command that is identical to one that the caller allowed with `scope: "session"`
+- a `.md` file directly in the session's own folder `~/.gemini/antigravity-cli/brain/<conversation_id>/`, from the first `/plan` turn until the session closes
+
+Everything else goes to the caller. A request in a form that the bridge does not know is shown with its raw content and is never allowed automatically.
+
+After a denial the daemon waits up to 200 ms and then reports what `agy` really did. The turn may have ended with no text (`denied_turn_ended`), or `agy` may go on. The daemon never sends a prompt by itself.
+
+A request can also arrive after the turn has ended. It is shown and can be answered, and then the earlier status returns. Without an answer it is cancelled after 15 minutes.
+
+## One writer per checkout
+
+While a turn in `accept-edits` mode is active, its session holds the checkouts of its folder and its additional directories. A second `accept-edits` turn in one of them is refused with `WRITE_LEASE_CONFLICT`. When the turn ends, the checkout is free.
+
+- A checkout is what `git rev-parse --show-toplevel` returns. Two git worktrees are two checkouts. Outside git it is the folder itself.
+- `force: true` skips the check. Both sessions then hold the checkout.
+- `default` and `plan` sessions hold nothing. They can still write files.
+- The lock is computed from the daemon's sessions. There is no lock file.
+- The bridge never creates worktrees or branches.
+
+## Sleep and wake
+
+After 10 minutes without a turn the daemon closes the child, and the session is `sleeping`. The daemon stays. The next prompt starts a new child, continues the conversation, and sets the saved additional directories, model, level and mode again before it sends the prompt. `agy` resets model, level and mode when it continues a conversation (measured on 1.5.28).
+
+- If a setting no longer exists, no prompt is sent and the error names the setting. Pass another value in the same `run`.
+- If `agy` no longer has the conversation, the call returns `CONVERSATION_LOST`. The bridge does not start a new one instead.
+- A session does not sleep while a request is open. It also stays awake while a background command runs, such as a dev server, unless the caller set `idle_ttl_seconds`. Background commands are found with a rule of thumb: a process in its own process group that appeared while `agy` ran a command and is still there after the turn.
+
+## When something stops
+
+- **`agy` stops during a turn:** only that session becomes `error`, with `end_reason: "child_exited"`.
+- **The daemon stops during a turn:** the next daemon first stops the old `agy` and the processes recorded for it. The session is `error` with `end_reason: "daemon_restarted"`. A session that was idle becomes `sleeping`.
+- In both cases the next result says that the turn did not finish and that files may be partly changed, or that the prompt was not sent. The bridge never sends the prompt again.
+
+## Quota, models and skills
+
+- Before every prompt the daemon checks `agy usage --json`, with data that is at most 5 minutes old, or 1 minute when less than 5 percent is left. An empty limit stops the prompt with `QUOTA_EXHAUSTED`. If quota cannot be read, the prompt is sent with the warning `quota_unknown`.
+- Models, modes, levels and slash commands come from `agy`. The last known list is saved, so `status` can show it before a session runs. Before the first session `models` is `null`.
+- Results list only the built-in slash commands that the bridge knows. `status` with `skills_query` searches the skills you installed in Antigravity.
+- The bridge never sends `/compact` by itself.
+
+## Files
+
+```text
+~/.local/state/antigravity-bridge/
+├── sessions/<session_id>/
+│   ├── state.json          # status, settings, ids
+│   ├── events.ndjson       # full log with the text of the answers, at most 20 MB
+│   └── descendants.json    # processes of the turn, and background commands
+└── cache/
+    ├── usage.json          # last quota values
+    └── capabilities.json   # last known models, modes, commands and skills
 ```
+
+`XDG_STATE_HOME` or `ANTIGRAVITY_BRIDGE_STATE` moves this folder. Only your user can read it. The bridge itself writes nothing in `~/.gemini/antigravity-cli/`.
+
+- The 50 newest closed sessions of each repository are kept.
+- Sessions that are `sleeping`, `cancelled` or `error` and were not used for 30 days are deleted here. The conversation in `agy` stays.
+- Uninstalling the plugin does not delete this folder.
+
+The socket, the daemon's lock file, its `daemon.json` and its `daemon.log` are in the macOS temp folder. macOS may delete files there that were not used for 3 days. The daemon marks its own as used every minute, and starts to listen again if the socket is removed while it is busy.

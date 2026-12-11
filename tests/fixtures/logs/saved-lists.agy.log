@@ -1,1 +1,0 @@
-I1206 23:11:41.910222       1 cli_setting_manager.go:99] CLI settings initialized: permissions=&{Allow:[command(echo GLOBAL_OK)] Deny:[] Ask:[command(echo GLOBAL_ASK)] V2Migrated:false}, toolPermission=request-review

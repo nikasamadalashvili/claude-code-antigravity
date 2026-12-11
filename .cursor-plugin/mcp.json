@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "antigravity": {
+      "command": "node",
+      "args": ["${CURSOR_PLUGIN_ROOT}/plugins/antigravity/scripts/mcp-server.mjs"]
+    }
+  }
+}

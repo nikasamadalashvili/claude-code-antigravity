@@ -1,0 +1,12 @@
+{
+  "name": "antigravity",
+  "version": "0.1.1",
+  "description": "Unofficial cross-harness bridge to Google's Antigravity CLI (agy) over ACP with hybrid permission and question control. Not affiliated with Google.",
+  "author": {
+    "name": "nikasamadalashvili"
+  },
+  "repository": "https://github.com/nikasamadalashvili/claude-code-antigravity",
+  "license": "MIT",
+  "skills": "./plugins/antigravity/skills/",
+  "mcpServers": "./.cursor-plugin/mcp.json"
+}
