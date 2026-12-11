@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
+import path from "node:path";
 import process from "node:process";
 
 import { createAcpClient } from "./acp-client.mjs";
@@ -255,8 +256,11 @@ export function createDaemon({
   function deleteSession(runtime) {
     runtime.isDeleted = true;
     sessions.delete(runtime.id);
+    const folder = stateOps.sessionDir(runtime.id, env);
     try {
-      fs.rmSync(stateOps.sessionDir(runtime.id, env), { recursive: true, force: true });
+      // Without its state the session is gone, also when the folder itself cannot be deleted.
+      fs.rmSync(path.join(folder, "state.json"), { force: true });
+      fs.rmSync(folder, { recursive: true, force: true });
     } catch (error) {
       log(`the folder of session ${runtime.id} was not deleted: ${error.message}`);
     }
