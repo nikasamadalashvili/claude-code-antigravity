@@ -1,4 +1,0 @@
-I1206 23:12:45.448197       1 resolver.go:85] Model ID gemini-4-hydrogen-low not in local config, defaulting to CCPA
-I1206 23:12:45.487983       1 cli_setting_manager.go:99] CLI settings initialized: permissions=&{Allow:[] Deny:[write_file(*) command(*) read_url(*) execute_url(*) mcp(*)] Ask:[] V2Migrated:false}, toolPermission=request-review
-I1206 23:12:47.424985       1 server.go:1250] Conversation using project ID: default-cli-project
-I1206 23:12:47.439394       1 cli_setting_manager.go:238] ApplyProjectPermissionGrants: no grants for project "CLI Project", cleared project permissions

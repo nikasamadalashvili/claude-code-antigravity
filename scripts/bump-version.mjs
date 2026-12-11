@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // Adapted from xai-org/grok-build-plugin-cc (commit 8070d2f), scripts/bump-version.mjs. Modified for antigravity-plugin-cc.
 //
-// Sets or checks the release version in every manifest: package.json, the plugin's plugin.json,
-// and the marketplace's metadata.version and plugin entry.
+// Sets or checks the release version in every manifest: package.json,
+// plugins/antigravity/.claude-plugin/plugin.json, .claude-plugin/marketplace.json
+// (metadata.version and plugins[antigravity].version), .cursor-plugin/plugin.json,
+// .codex-plugin/plugin.json, and gemini-extension.json.
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
 const PLUGIN_NAME = "antigravity";
-const VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+// No prerelease or build part: the bridge compares only the three numbers, so 0.2.0 would not replace a
+// running daemon of 0.2.0-rc.1.
+const VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 const TARGETS = [
   {
@@ -51,6 +55,42 @@ const TARGETS = [
         get: (json) => findMarketplacePlugin(json).version,
         set: (json, version) => {
           findMarketplacePlugin(json).version = version;
+        }
+      }
+    ]
+  },
+  {
+    file: ".cursor-plugin/plugin.json",
+    values: [
+      {
+        label: "version",
+        get: (json) => json.version,
+        set: (json, version) => {
+          json.version = version;
+        }
+      }
+    ]
+  },
+  {
+    file: ".codex-plugin/plugin.json",
+    values: [
+      {
+        label: "version",
+        get: (json) => json.version,
+        set: (json, version) => {
+          json.version = version;
+        }
+      }
+    ]
+  },
+  {
+    file: "gemini-extension.json",
+    values: [
+      {
+        label: "version",
+        get: (json) => json.version,
+        set: (json, version) => {
+          json.version = version;
         }
       }
     ]
@@ -106,7 +146,7 @@ function parseArgs(argv) {
 
 function validateVersion(version) {
   if (!VERSION_PATTERN.test(version)) {
-    throw new Error(`Expected a semver-like version such as 0.1.0, got: ${version}`);
+    throw new Error(`Expected a version such as 0.1.0, without a prerelease or build part, got: ${version}`);
   }
 }
 

@@ -1,0 +1,7 @@
+{
+  "name": "antigravity",
+  "version": "0.1.1",
+  "description": "Unofficial cross-harness bridge to Google's Antigravity CLI (agy) over ACP with hybrid permission and question control. Not affiliated with Google.",
+  "skills": "./plugins/antigravity/skills/",
+  "mcpServers": "./.mcp.json"
+}

@@ -1,8 +1,8 @@
 <img src="plugins/antigravity/assets/icon.png" alt="" width="88" align="right">
 
-# antigravity for Claude Code
+# antigravity ACP bridge
 
-**An unofficial Claude Code plugin that hands code review and coding tasks to Google's Antigravity CLI (`agy`, Gemini models), on your own Antigravity subscription.**
+**An unofficial bridge that lets Claude Code, Codex and Cursor give work to Google's official Antigravity CLI (`agy`), on your own Antigravity subscription.**
 
 [![CI](https://github.com/nikasamadalashvili/claude-code-antigravity/actions/workflows/ci.yml/badge.svg)](https://github.com/nikasamadalashvili/claude-code-antigravity/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/nikasamadalashvili/claude-code-antigravity)](https://github.com/nikasamadalashvili/claude-code-antigravity/releases)
@@ -11,78 +11,130 @@
 > [!NOTE]
 > This project is not affiliated with, endorsed by, or supported by Google or Anthropic.
 
-- **A second opinion from another model family.** Gemini reviews Claude's work on quota you already pay for. No API key.
-- **Honest results.** agy says `SUCCESS` even when it was blocked from acting. Every run here ends `completed`, `partial`, `blocked`, `failed`, `timed-out` or `cancelled`, and says why.
-- **Read-only that is enforced.** Reviews run with deny rules, a check of the permissions agy actually applied, and a before-and-after check of your files.
+- **Your own `agy` and your own sign-in.** The bridge starts the unmodified official `agy`. It does not read Keychain items or tokens, and it removes `GEMINI_API_KEY` and `GOOGLE_API_KEY` from the environment that `agy` gets.
+- **One background process for all harnesses.** A daemon keeps the sessions. The command line tool `agy-bridge` and an MCP server both talk to it, so a session started in one harness can be continued in another.
+- **Requests come back to the caller.** When `agy` asks for permission or asks a question, the calling agent answers it, or asks you.
 
-<img src="docs/demo/demo.gif" alt="Terminal demo: a review of a three-line diff finds an unguarded division by zero in calc.py, with a verdict, a finding and next steps" width="760">
+## What is tested
 
-<sub>The bridge behind <code>/antigravity:review</code>, run in a terminal. The agy output is a replay of a real agy 1.5.25 review, so recording it spent no quota. Re-record with <code>vhs docs/demo/demo.tape</code>.</sub>
+- `npm test` runs the bridge against a fake `agy`.
+- The behaviour of `agy` itself was measured by driving it directly, without this bridge, on versions 1.5.28 and 1.5.29. [Known limits](docs/limits.md) says which fact comes from which version.
+- The bridge ran once with the real `agy` 1.5.29 on one Mac (2026-12-11): git, file edits, requests and questions, `/plan`, denying, cancelling, sleep and wake, crashes, steering and the write lock. All 20 checks passed, two of them after a fix.
+- The plugin files have not been loaded in a real Claude Code, Codex or Cursor yet.
+
+| Harness | State |
+|---|---|
+| Claude Code, Codex, Cursor | Supported |
+| OpenCode, Gemini CLI, Hermes | Untested |
+
+## Requirements
+
+- macOS
+- Node.js 22 or newer. There are no npm dependencies.
+- The official [Antigravity CLI](https://antigravity.google/docs/install), version 1.5.28 or newer, signed in (run `agy` once in a terminal). A version newer than 1.5.28 is accepted, and the results of `run` and `reply` then have `agy_version_untested: true`.
 
 ## Install
 
-You need macOS or Linux, Node 22 or newer, and the [Antigravity CLI](https://antigravity.google/docs/install) 1.5.24 or newer, signed in (run `agy` once in a terminal).
+### Claude Code
 
-In Claude Code:
-
-```
+```text
 /plugin marketplace add nikasamadalashvili/claude-code-antigravity
 /plugin install antigravity@antigravity-plugin-cc
-/antigravity:check
 ```
 
-`check` should say READY. It spends no quota.
+The plugin contains the MCP server and the `antigravity` skill. It has no hooks.
 
-## Quick start
+### The command line tool
 
-| Type in Claude Code | What happens |
+The setups below, and the command line, need `agy-bridge` on your `PATH`:
+
+```bash
+git clone https://github.com/nikasamadalashvili/claude-code-antigravity.git
+cd claude-code-antigravity
+npm link
+```
+
+Without `npm link`, call `node <clone>/plugins/antigravity/scripts/agy-bridge.mjs`.
+
+### Codex
+
+Use the MCP server in Codex. Shell commands in its sandbox may not be able to open the daemon's Unix socket ([openai/codex#25416](https://github.com/openai/codex/issues/25416); not measured here).
+
+```bash
+codex mcp add antigravity -- agy-bridge mcp
+```
+
+Or add this to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.antigravity]
+command = "agy-bridge"
+args = ["mcp"]
+env_vars = ["SSH_AUTH_SOCK", "XDG_STATE_HOME", "ANTIGRAVITY_BRIDGE_STATE"]
+```
+
+`env_vars` is there because Codex passes only a few variables to an MCP server, and `codex mcp add` does not set it ([what follows from that](docs/limits.md#other-limits)).
+
+The repository is also a Codex plugin (`.codex-plugin/plugin.json` with `.mcp.json`).
+
+### Cursor
+
+Add this to `~/.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "antigravity": {
+      "command": "agy-bridge",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+The repository is also a Cursor plugin (`.cursor-plugin/plugin.json` with `.cursor-plugin/mcp.json`).
+
+### Untested harnesses
+
+`agy-bridge doctor` also prints a setup text for OpenCode, Gemini CLI and Hermes. Nobody has tried them.
+
+## Check the setup
+
+```bash
+agy-bridge doctor
+```
+
+`doctor` checks macOS, Node, the `agy` version, quota, the socket path and the daemon, and prints the setup text for each harness. It starts no daemon, writes no file and spends no quota.
+
+## The four verbs
+
+The MCP tools and the command line have the same four verbs.
+
+| Verb | What it does |
 |---|---|
-| `/antigravity:review` | Gemini reviews your uncommitted changes. |
-| `/antigravity:critique the caching layer` | Gemini challenges the design, focused on what you name. |
-| `/antigravity:delegate fix the failing test in calc.py` | agy works on the task in your repository and reports what it changed. |
-| `/antigravity:delegate --background write tests for utils/` | The same, without waiting; you get a run id at once. |
-| `/antigravity:runs` | Lists runs; then `/antigravity:show <id>` or `/antigravity:stop <id>`. |
+| `run` | Starts a session, sends the next prompt, steers a running turn, or polls |
+| `reply` | Answers permission requests and questions |
+| `cancel` | Stops the turn. With `close: true` it also ends the session for good |
+| `status` | Lists sessions, models, quota and write locks. Spends no quota |
 
-## Commands
+`run` and `reply` return after at most 110 seconds (default 90). A longer turn goes on, and the caller polls.
 
-| Command | What it does |
-|---|---|
-| `/antigravity:check` | Checks that Node, agy, sign-in, quota and the plugin's state folder are ready. |
-| `/antigravity:review` | Read-only review of your changes or a branch diff: verdict, findings, next steps. |
-| `/antigravity:critique` | Read-only challenge of the approach and design. Takes focus text. |
-| `/antigravity:delegate` | Hands a task to agy. It may edit files unless you pass `--read-only`. |
-| `/antigravity:import` | Hands your current work to agy as a short brief you can continue in agy. |
-| `/antigravity:runs` | Active and recent runs in this repository. |
-| `/antigravity:show` | The full result of a run, including changed files and how to undo them. |
-| `/antigravity:stop` | Stops a run and anything agy started. |
-| `/antigravity:usage` | Quota left and the models you can use. |
-| `/antigravity:conversations` | agy conversations started here, and how to resume them. |
+Good to know:
 
-Flags such as `--background`, `--model`, `--effort`, `--add-dir` and `--allow-net` are in [docs/commands.md](docs/commands.md).
+- **Permissions.** The default mode is `accept-edits`: `agy` edits files, and the caller gets its requests for commands. The mode `default` is not read-only: `agy` 1.5.29 wrote new files and changed an existing one in it without asking.
+- **One writer per checkout.** While a turn in `accept-edits` is active, a second one in the same checkout is refused with `WRITE_LEASE_CONFLICT`. When the turn ends, the checkout is free.
+- **Expensive workflows need a flag.** `/boost`, `/swarm`, `/goal`, `/teamwork`, `/learn` and `/run-workflow` are refused without `allow_heavy_workflow: true`. `/schedule` is always refused.
+- **Time limits.** A turn is cancelled after 15 minutes in which nobody polls or replies, and after 30 minutes of running, unless `run` sets another limit.
 
 > [!WARNING]
-> Every run that sends a prompt spends your Google AI Pro quota. A small turn costs 10-25K tokens, about 0.4% of the weekly Gemini limit. Pressing Esc while Claude waits does **not** stop a run: use `/antigravity:stop <run-id>`.
-
-## How it works
-
-```mermaid
-flowchart LR
-    A["slash command"] --> B["detached worker"]
-    B --> C["agy starts with<br/>generated settings"]
-    C --> D{"applied permissions<br/>match?"}
-    D -- no --> E["fails, prompt<br/>never sent"]
-    D -- yes --> F["prompt sent"]
-    F --> G["status, changed files,<br/>leftover processes stopped"]
-```
-
-The plugin runs agy in print mode, one process per turn, with the prompt on stdin. Review, critique and import use a read-only profile; `delegate` uses a write profile that allows edits in your repository and sandboxed commands, and takes a git snapshot first so you can undo; with `--read-only` it uses the read-only profile. A read-only run that changes files fails. Details: [docs/how-it-works.md](docs/how-it-works.md).
+> Every prompt spends quota of your Antigravity subscription. Before each prompt the bridge reads `agy usage --json` and stops with `QUOTA_EXHAUSTED` when a limit of the model's group is used up. If quota cannot be read, the prompt is sent with the warning `quota_unknown`. After the plan quota ends, `agy` may spend paid AI credits if its setting `useG1Credits` is on. It is off by default according to `agy`'s documentation, and the bridge does not check it.
 
 ## Documentation
 
-- [How it works](docs/how-it-works.md): permission profiles, the start-up check, change detection, statuses and the state folder.
-- [Commands and flags](docs/commands.md): every flag, waiting and stopping, quota.
-- [Known limits](docs/limits.md): platforms, sandboxed git, tools the rules cannot cover, running inside Claude Code's sandbox.
-- [Differences from the Grok plugin](docs/grok-differences.md): what changed from xAI's grok-build-plugin-cc and why.
+- [Commands](docs/commands.md): flags, results, statuses and errors
+- [How it works](docs/how-it-works.md): daemon, sessions, requests, sleep and recovery
+- [Known limits](docs/limits.md): what is not supported, and what was measured on which `agy` version
+- [Conventions](docs/conventions.md) and [contracts](docs/contracts.md): for people who change the code
 
 ## Development
 
@@ -90,13 +142,15 @@ The plugin runs agy in print mode, one process per turn, with the prompt on stdi
 npm test
 ```
 
-The tests use a fake agy that replays recorded agy 1.5.25 transcripts; they never call the real agy. Live tests spend real quota and run only when asked, never in CI:
+This never calls the real `agy`. The live suite does, and it spends quota. It uses your real git settings and the default daemon, so it refuses to start while that daemon has an active turn:
 
 ```bash
-AGY_LIVE=1 node --test 'tests/live/*.test.mjs'
+AGY_LIVE=1 node --test tests/live/live.test.mjs
 ```
 
-`npm run bump-version -- <version>` keeps the three manifests in sync; `npm run check-version` fails when they disagree.
+Its waits of 15 and 20 minutes run only with `AGY_LIVE_LONG=1`.
+
+`npm run bump-version -- <version>` sets the version in all 6 manifests. `npm run check-version` fails if they differ.
 
 ## Credits and licence
 
