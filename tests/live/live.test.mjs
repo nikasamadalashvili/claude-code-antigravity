@@ -188,6 +188,7 @@ const environments = []; // of the default and of the private daemon
 const repos = [];
 const sessions = new Map(); // session_id -> environment
 const conversations = new Map(); // conversation_id -> environment
+const deletedConversations = new Set(); // their sessions still name them
 
 function newRepo() {
   const repo = makeTempGitRepo();
@@ -207,10 +208,15 @@ function remember(env, { session_id: sessionId, conversation_id: conversationId 
     sessions.set(sessionId, env);
     record(null, "session", { session_id: sessionId });
   }
-  if (conversationId && !conversations.has(conversationId)) {
+  if (conversationId && !conversations.has(conversationId) && !deletedConversations.has(conversationId)) {
     conversations.set(conversationId, env);
     record(null, "conversation", { session_id: sessionId, conversation_id: conversationId });
   }
+}
+
+function forgetConversation(conversationId) {
+  conversations.delete(conversationId);
+  deletedConversations.add(conversationId);
 }
 
 async function must(door, verb, params) {
@@ -409,7 +415,7 @@ async function deleteConversations() {
   for (const [conversationId, env] of conversations) {
     const subagents = previewDeletion(conversationId, env).filter(({ role }) => role === "subagent");
     const { ok, error } = await cleanEmptyConversation(conversationId, { agyBin: AGY_BIN, env: buildAgyChildEnv(env) });
-    if (ok) conversations.delete(conversationId);
+    if (ok) forgetConversation(conversationId);
     else record(null, "conversation not deleted", { conversation_id: conversationId, error });
     if (subagents.length === 0) continue;
 
@@ -767,7 +773,7 @@ if (refusal) {
       const { session_id, conversation_id: conversationId } = await startSleeping("Answer only with OK.");
       const { ok, error: cleanError } = await cleanEmptyConversation(conversationId, { agyBin: AGY_BIN, env: buildAgyChildEnv(ownCli.env) });
       assert.ok(ok, `the conversation was not deleted: ${cleanError}`);
-      conversations.delete(conversationId);
+      forgetConversation(conversationId);
 
       const { result, error } = await ownCli.call("run", { session_id, prompt: "Answer only with OK." });
       record(t, "9b resume of a deleted conversation", { code: error?.code, agy_code: error?.details?.rpc_code, message: error?.message });

@@ -41,6 +41,7 @@ const MIN_IDLE_RETRY_MS = 1_000;
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
 const CONVERSATION_NOT_FOUND = -32002;
+const RESUME_FAILED = -32603;
 const WARM_STATUSES = new Set(["idle", "denied_turn_ended", "cancelled"]);
 const CUT_OFF_STATUSES = new Set(["running", "waiting_permission", "waiting_question", "cancelling"]);
 
@@ -480,11 +481,22 @@ export function createLifecycleManager({
     }
   }
 
+  /**
+   * Does `agy` say that the conversation does not exist? 1.5.29 answers a resume of a missing one with an
+   * error that can also mean a failed read, and names the reason only for session/load. Anything else is "no".
+   */
+  async function isConversationMissing(client, { conversationId, cwd }, { rpc_code } = {}, control) {
+    if (rpc_code === CONVERSATION_NOT_FOUND) return true;
+    if (rpc_code !== RESUME_FAILED || client.agentCapabilities?.loadSession !== true) return false;
+    const answer = client.sessionLoad({ sessionId: conversationId, cwd }, { timeoutMs: control.remainingMs() });
+    return answer.then(() => false, (error) => error.details?.rpc_code === CONVERSATION_NOT_FOUND);
+  }
+
   async function resume(client, sessionId, { conversationId, cwd, additionalDirectories }, control) {
     try {
       return await client.sessionResume({ sessionId: conversationId, cwd, additionalDirectories }, { timeoutMs: control.remainingMs() });
     } catch (error) {
-      if (error.details?.rpc_code !== CONVERSATION_NOT_FOUND) throw error;
+      if (!(await isConversationMissing(client, { conversationId, cwd }, error.details, control))) throw error;
       throw createBridgeError("CONVERSATION_LOST", `agy does not know the conversation ${conversationId} any more.`, {
         session_id: sessionId,
         conversation_id: conversationId,

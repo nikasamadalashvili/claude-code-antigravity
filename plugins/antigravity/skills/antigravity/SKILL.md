@@ -95,7 +95,7 @@ The bridge never sends a prompt by itself. Retry at most 2 times, then tell the 
 
 ### `review` and `critique`
 
-These are not read-only. `agy` 1.5.29 wrote new files in `default` mode without asking.
+These are not read-only. `agy` 1.5.29 wrote new files and changed an existing one in `default` mode without asking.
 
 1. Save the output of `git status` and `git diff`.
 2. Call `run` with `cwd`, `mode: "default"`, the diff or document in `embedded_context`, and a prompt that says not to edit files.

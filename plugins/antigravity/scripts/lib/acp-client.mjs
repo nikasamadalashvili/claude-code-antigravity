@@ -345,6 +345,12 @@ export function createAcpClient({ agyBin, cwd = process.cwd(), env = process.env
       return request("session/resume", params, timeoutMs);
     },
 
+    /** Replays the whole conversation as updates. The bridge uses it only to learn if a conversation exists. */
+    async sessionLoad({ sessionId, cwd: sessionCwd = cwd }, { timeoutMs } = {}) {
+      requireSessionId(sessionId);
+      return request("session/load", { sessionId, cwd: sessionCwd, mcpServers: [] }, timeoutMs);
+    },
+
     async sessionList({ cwd: filterCwd, cursor } = {}, { timeoutMs } = {}) {
       return request("session/list", { cwd: filterCwd, cursor }, timeoutMs);
     },

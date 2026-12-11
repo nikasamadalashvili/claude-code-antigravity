@@ -961,7 +961,7 @@ export function createFakeAcpState(options = {}) {
         protocolVersion: faults.initialize?.protocolVersion ?? 1,
         agentInfo: { name: "Antigravity ACP Server", version },
         agentCapabilities: {
-          loadSession: false,
+          loadSession: true,
           promptCapabilities: { image: false, audio: false, embeddedContext: true },
           sessionCapabilities,
           _meta: {
@@ -1006,8 +1006,11 @@ export function createFakeAcpState(options = {}) {
       };
     },
 
+    // agy 1.5.29 does not say here that a conversation is missing. Only session/load does.
     "session/resume"(params, emit) {
-      const session = findSession(params.sessionId);
+      loadStoreIntoMemory();
+      const session = sessions.get(params.sessionId);
+      if (!session) throw rpcError(-32603, `Failed to read session ${params.sessionId}; retry, or load it with session/load`);
       resetSettings(session);
       if (params.cwd) session.cwd = params.cwd;
       session.additionalDirectories = params.additionalDirectories ?? [];
@@ -1016,6 +1019,10 @@ export function createFakeAcpState(options = {}) {
       emitCommands(emit, session.sessionId, 1);
       emitContextUsage(emit, session);
       return { ...describeSession(session), _meta: { antigravity: { tier } } };
+    },
+
+    "session/load"(params) {
+      return describeSession(findSession(params.sessionId));
     },
 
     "session/list"(params) {
@@ -1217,6 +1224,11 @@ function cleanConversation(id, env) {
   if (!id || id.startsWith("-")) {
     process.stderr.write("Error: missing conversation id\n");
     process.exitCode = 2;
+    return;
+  }
+  if (env.FAKE_ACP_STORE_FILE && !readStoreFile(env.FAKE_ACP_STORE_FILE)[id]) {
+    process.stderr.write(`Error: conversation "${id}" not found\n`);
+    process.exitCode = 1;
     return;
   }
   appendLogLine(env.FAKE_ACP_CLEANED_LOG, id);

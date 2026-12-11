@@ -994,8 +994,8 @@ findWriteHolders(
 #### `tests/fake-acp.mjs`
 An executable (`100755`) that replaces `agy` through `AGY_BRIDGE_AGY_BIN`. It reads and writes with `lib/ndjson.mjs`.
 
-- **Commands:** `--version` (`agy ${FAKE_ACP_VERSION || "1.5.28"}`), `usage --json` (`FAKE_ACP_USAGE_JSON`, `FAKE_ACP_USAGE_FILE`, `FAKE_ACP_QUOTA_ZERO`, `FAKE_ACP_3P_QUOTA_ZERO`), `conversations clean --yes <id>` (appends the id to `FAKE_ACP_CLEANED_LOG`), and `acp`.
-- **`acp`** plays protocol version 1: `initialize`, `session/new`, `session/resume` (resets `model`, `thought_level`, `mode`; `-32002` for an unknown id; records `additionalDirectories`), `session/list`, `session/close`, `session/set_config_option`, `session/prompt`, `session/cancel`, and every row of `docs/conventions.md` Section 3.5. `FAKE_ACP_RECORD_FILE`, `FAKE_ACP_ORDER_LOG` and `FAKE_ACP_STORE_FILE` work as today. The record file gets one JSON line per started process, with `argv`, `cwd`, `env_keys` (names only) and `PATH`.
+- **Commands:** `--version` (`agy ${FAKE_ACP_VERSION || "1.5.28"}`), `usage --json` (`FAKE_ACP_USAGE_JSON`, `FAKE_ACP_USAGE_FILE`, `FAKE_ACP_QUOTA_ZERO`, `FAKE_ACP_3P_QUOTA_ZERO`), `conversations clean --yes <id>` (appends the id to `FAKE_ACP_CLEANED_LOG`; exit 1 when the store file does not have it), and `acp`.
+- **`acp`** plays protocol version 1: `initialize`, `session/new`, `session/resume` (resets `model`, `thought_level`, `mode`; `-32603` for an unknown id; records `additionalDirectories`), `session/load` (`-32002` for an unknown id), `session/list`, `session/close`, `session/set_config_option`, `session/prompt`, `session/cancel`, and every row of `docs/conventions.md` Section 3.5. `FAKE_ACP_RECORD_FILE`, `FAKE_ACP_ORDER_LOG` and `FAKE_ACP_STORE_FILE` work as today. The record file gets one JSON line per started process, with `argv`, `cwd`, `env_keys` (names only) and `PATH`.
 - **Models:** the list contains `gemini-pro-orchestrator` together with `gemini-pro-orchestrator-neon` and `gemini-pro-orchestrator-argon`, so that one listed id is the beginning of another.
 - **Removed:** everything for protocol version 2 permission requests (`FAKE_ACP_PERM_VERSION`, `[perm-v2]`).
 
@@ -1068,6 +1068,7 @@ AcpClient (an EventEmitter)
   initialize({ timeoutMs } = {}): Promise<object>
   sessionNew({ cwd, additionalDirectories, systemPromptAppend }, { timeoutMs } = {}): Promise<object>
   sessionResume({ sessionId, cwd, additionalDirectories }, { timeoutMs } = {}): Promise<object>
+  sessionLoad({ sessionId, cwd }, { timeoutMs } = {}): Promise<object>       // only to learn if a conversation exists
   sessionList({ cwd, cursor } = {}, { timeoutMs } = {}): Promise<object>
   sessionClose(sessionId, { timeoutMs } = {}): Promise<object>
   setConfigOption(sessionId, configId, value, { timeoutMs } = {}): Promise<object>
@@ -1232,7 +1233,7 @@ applySettings(client, conversationId, { requested, saved = null, capabilities, c
 ```
 - **`registerActiveChild`** first closes the child it replaces, if there is one, then raises `child_generation` and saves `child_generation`, `child_pid` and `child_start`. It is called right after `createClient`, before `initialize`. It does not start the idle timer.
 - **`control`** is the start of one turn: `{ step(name), check(), remainingMs() }`. `step` records the name of the current step. `step` and `check` throw `TURN_CANCELLED` (internal) when the turn's token is invalid. `remainingMs` is what is left of `startup_timeout` and is passed as `timeoutMs` to every ACP request.
-- **`wakeSession`:** `createClient` with the caller's `env`, register, `initialize`, `session/resume` with `additionalDirectories`, `applySettings`. `rpc_code` `-32002` from `session/resume` becomes `CONVERSATION_LOST`. On any failure it throws and leaves the child to the daemon, which closes it as after any other failed start, with the start clock stopped.
+- **`wakeSession`:** `createClient` with the caller's `env`, register, `initialize`, `session/resume` with `additionalDirectories`, `applySettings`. `rpc_code` `-32002` from `session/resume` becomes `CONVERSATION_LOST`. `agy` 1.5.29 answers `-32603` there, also for a failed read, so the bridge then asks `session/load` (when `agy` offers it), and only its `-32002` becomes `CONVERSATION_LOST`; otherwise the first error stands. On any failure it throws and leaves the child to the daemon, which closes it as after any other failed start, with the start clock stopped.
 - **`applySettings`** is the only place that changes settings, for new, waking and warm sessions, in the order `model`, `thought_level`, `mode`:
   - `requested` has the values of this `run`, `null` where none was passed. `saved` has the saved ones for a wake, `{ mode: "accept-edits" }` for a new session, `null` for a warm one. A requested value replaces the saved one before anything is sent.
   - When the caller passes a `model` without a `thought_level`, the saved `thought_level` is dropped and `agy`'s default for that model applies.

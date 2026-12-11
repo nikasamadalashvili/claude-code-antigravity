@@ -19,7 +19,8 @@
 
 - `npm test` runs the bridge against a fake `agy`.
 - The behaviour of `agy` itself was measured by driving it directly, without this bridge, on versions 1.5.28 and 1.5.29. [Known limits](docs/limits.md) says which fact comes from which version.
-- The bridge has not been run with the real `agy` yet, and the plugin files have not been loaded in a real Claude Code, Codex or Cursor yet.
+- The bridge ran once with the real `agy` 1.5.29 on one Mac (2026-12-11): git, file edits, requests and questions, `/plan`, denying, cancelling, sleep and wake, crashes, steering and the write lock. All 20 checks passed, two of them after a fix.
+- The plugin files have not been loaded in a real Claude Code, Codex or Cursor yet.
 
 | Harness | State |
 |---|---|
@@ -120,7 +121,7 @@ The MCP tools and the command line have the same four verbs.
 
 Good to know:
 
-- **Permissions.** The default mode is `accept-edits`: `agy` edits files, and the caller gets its requests for commands. The mode `default` is not read-only: `agy` 1.5.29 wrote new files in it without asking.
+- **Permissions.** The default mode is `accept-edits`: `agy` edits files, and the caller gets its requests for commands. The mode `default` is not read-only: `agy` 1.5.29 wrote new files and changed an existing one in it without asking.
 - **One writer per checkout.** While a turn in `accept-edits` is active, a second one in the same checkout is refused with `WRITE_LEASE_CONFLICT`. When the turn ends, the checkout is free.
 - **Expensive workflows need a flag.** `/boost`, `/swarm`, `/goal`, `/teamwork`, `/learn` and `/run-workflow` are refused without `allow_heavy_workflow: true`. `/schedule` is always refused.
 - **Time limits.** A turn is cancelled after 15 minutes in which nobody polls or replies, and after 30 minutes of running, unless `run` sets another limit.

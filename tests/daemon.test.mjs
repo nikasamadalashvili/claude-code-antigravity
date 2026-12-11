@@ -2618,6 +2618,7 @@ test("the start of a daemon deletes the conversation of a start that a crash cut
   const old = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000).toISOString();
   createSessionState({ session_id: "cut", cwd: home.cwd, status: "starting", conversation_id: "conv-cut" }, { env: home.env });
   createSessionState({ session_id: "old", cwd: home.cwd, status: "sleeping", turn_start_cursor: 0, conversation_id: "conv-old", updated_at: old }, { env: home.env });
+  fs.writeFileSync(home.env.FAKE_ACP_STORE_FILE, JSON.stringify({ "conv-cut": { sessionId: "conv-cut", turns: 0 } }));
   const daemon = createDaemon({ env: home.env });
   t.after(async () => {
     await daemon.stop();

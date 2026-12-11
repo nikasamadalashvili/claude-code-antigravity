@@ -4,7 +4,8 @@
 
 ## What has not been tried
 
-- **The bridge with the real `agy`.** The tests use a fake `agy`. The facts about `agy` below come from probes that drove `agy acp` directly, on one Mac with one account.
+- **More than one run with the real `agy`.** The bridge ran once with `agy` 1.5.29, on one Mac with one account (2026-12-11). The tests use a fake `agy`. The facts about `agy` below come from that run and from probes that drove `agy acp` directly.
+- **Long waits with the real `agy`:** a request that stays open for 20 minutes, and the limit of 15 minutes without contact.
 - **The plugin files in a real Claude Code, Codex or Cursor.** A test starts the MCP server the way each file describes. For Codex that follows its source code, for Cursor the plugin documentation.
 - **OpenCode, Gemini CLI and Hermes.** They are untested.
 - **The tool time limits of Codex and Cursor.** The wait of at most 110 seconds was chosen for Claude Code.
@@ -18,7 +19,7 @@
 | Denying the only open request ends the turn with no text | 1.5.28 and 1.5.29 |
 | Denying one of two requests from two subagents does not end the turn | 1.5.29 |
 | Two commands from one step are asked one after the other | 1.5.29 |
-| `default` mode writes new files without asking: in the workspace, outside it, and from a subagent | 1.5.29 |
+| `default` mode writes new files without asking: in the workspace, outside it, and from a subagent. It also changes an existing file without asking | 1.5.29 |
 | `default` mode asks before it edits an existing file | 1.5.28 |
 | `/plan` writes its plan file and ends the turn. In `default` mode it asked first, in `accept-edits` it did not | 1.5.28 (`default`), 1.5.29 (`accept-edits`) |
 | A steer does not stop the running command | 1.5.28 |

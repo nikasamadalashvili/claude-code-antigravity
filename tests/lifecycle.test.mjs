@@ -22,7 +22,7 @@ const { createLifecycleManager } = lifecycleModule;
 const ID = "session-1";
 const DEAD_CHILD = { child_pid: 99999999, child_start: "Mon Jan 1 00:00:00 2024" };
 
-const SPIED = ["initialize", "sessionNew", "sessionResume", "sessionClose", "setConfigOption", "prompt"];
+const SPIED = ["initialize", "sessionNew", "sessionResume", "sessionLoad", "sessionClose", "setConfigOption", "prompt"];
 
 /** createAcpClient that writes down every call when it is made, and the exit of the child. */
 function spyOnClients(sent) {
@@ -380,10 +380,22 @@ test("a wake of a conversation that agy does not know is CONVERSATION_LOST, and 
     return true;
   });
   await bridge.lifecycle.closeSessionChild(ID);
-  assert.deepEqual(bridge.sentNames(), ["initialize", "sessionResume", "exit"]);
+  assert.deepEqual(bridge.sentNames(), ["initialize", "sessionResume", "sessionLoad", "exit"]);
   assert.equal(bridge.lifecycle.hasActiveChild(ID), false);
   assert.equal(bridge.state().status, "sleeping");
   assert.equal(bridge.state().child_pid, null);
+});
+
+test("a resume that fails for another reason is not reported as a lost conversation", async (t) => {
+  const bridge = setUp(t);
+  const conversationId = await bridge.sleeping({});
+  const failed = { code: -32603, message: "Failed to read session" };
+  // The conversation exists; agy fails to read it, does not answer session/load, or has another error.
+  for (const error of [{ "session/resume": failed }, { "session/resume": failed, "session/load": failed }, { "session/resume": { code: -32000, message: "no" } }]) {
+    bridge.setFaults({ error });
+    await assert.rejects(bridge.wake(conversationId), { code: "ACP_ERROR", message: error["session/resume"].message });
+    await bridge.lifecycle.closeSessionChild(ID);
+  }
 });
 
 test("wake sends the full list of extra directories", async (t) => {

@@ -159,6 +159,12 @@ describe("fake-acp.mjs CLI subcommands", () => {
     assert.equal(out, "Cleaned conv-abc-123\n");
     assert.equal(fs.readFileSync(cleanedLog, "utf8"), "conv-abc-123\n");
   });
+
+  it("conversations clean of a conversation that is not in the store fails like agy 1.5.29", async () => {
+    const { status, stderr } = await runFake(["conversations", "clean", "--yes", "gone"], { FAKE_ACP_STORE_FILE: path.join(tempDir(), "store.json") });
+    assert.equal(status, 1);
+    assert.equal(stderr, 'Error: conversation "gone" not found\n');
+  });
 });
 
 describe("createFakeAcpState programmatic ACP protocol simulation", () => {
@@ -274,7 +280,7 @@ describe("createFakeAcpState programmatic ACP protocol simulation", () => {
     state.cleanup();
   });
 
-  it("simulates cross-process session/resume config reset quirk and -32002 on unknown session", () => {
+  it("simulates cross-process session/resume config reset quirk, and only session/load names an unknown session", () => {
     const dir = tempDir();
     const storeFile = path.join(dir, "store.json");
 
@@ -297,7 +303,10 @@ describe("createFakeAcpState programmatic ACP protocol simulation", () => {
       method: "session/resume",
       params: { sessionId: "nonexistent-id", cwd: dir }
     }).find((m) => m.id === 1);
-    assert.equal(missingRes.error.code, -32002);
+    assert.deepEqual(missingRes.error, { code: -32603, message: "Failed to read session nonexistent-id; retry, or load it with session/load" });
+    const load = (sessionId) => runRpc(state2, { jsonrpc: "2.0", id: 9, method: "session/load", params: { sessionId, cwd: dir } }).find((m) => m.id === 9);
+    assert.equal(load("nonexistent-id").error.code, -32002);
+    assert.equal(load(sid).error, undefined);
 
     const resumeRes = runRpc(state2, {
       jsonrpc: "2.0",
