@@ -28,7 +28,7 @@ Do the work yourself when:
 ## The loop
 
 1. **Look.** `status` spends no quota. It lists sessions, `leases`, `quota`, `models`, `modes` and `config_options`. `models` is `null` before the first session on this Mac: leave `model` and `thought_level` out, and `agy` uses its defaults. Never guess a model id. Take it from `status`.
-2. **Start.** `run` with `cwd` and `prompt`. Keep the `session_id`: every later call needs it. Attach files or diffs with `embedded_context`. The mode is `accept-edits` unless you pass `default` or `plan`.
+2. **Start.** `run` with `cwd` and `prompt`. Keep the `session_id`: every later call needs it. Attach files or diffs with `embedded_context`. The mode is `accept-edits` unless you pass `default` or `plan`. `status` also lists `agy`'s `auto` mode, but the bridge refuses it with `MODE_UNSUPPORTED`: it has not been tested with this bridge yet.
 3. **Act on `status`.** `run` and `reply` return after at most 110 seconds (default 90), whether the turn has ended or not.
 
 | `status` | Meaning | Next step |
@@ -46,7 +46,9 @@ Do the work yourself when:
 
 **Poll** means: `run` with `session_id` and no `prompt`. Pass the last `cursor` to get only what is new.
 
-**Poll at least every few minutes.** A turn and its open requests are cancelled after 15 minutes without a call (`run` or `reply`; `status` does not count). The status is then `cancelled`, `end_reason` is `unattended`, and a late `reply` is refused. Send a new prompt with the same `session_id` and say what was decided. Keep polling while you wait for the user.
+**When the user interrupts a call.** If the user stops your `run` or `reply` call while it waits (Esc in Claude Code), the bridge cancels the turn and its status becomes `cancelled`. Stopping a `status` call cancels nothing. An interrupted call returns no result, so a new session's `session_id` is lost: call `status` and find the session by `cwd`, `title` and `created_at`.
+
+**Poll at least every few minutes.** A turn and its open requests are cancelled after 15 minutes without a call (`run` or `reply`; `status` does not count). The status is then `cancelled`, `end_reason` is `unattended`, and a late `reply` is refused. Send a new prompt with the same `session_id` and say what was decided. You cannot poll while you wait for the user's answer, so when you show the user a request, tell them the deadline: 15 minutes after the request arrived. If they answer later, send a new prompt with their decision.
 
 | `end_reason` | Meaning | Next step |
 |---|---|---|
@@ -60,6 +62,7 @@ Also look at:
 - `prompt_sent: false`: with `starting` it means "not yet". With any other status your last prompt never reached `agy` and changed no files. Read `error`, fix the cause and send it again. If it was the first prompt of the session, start a new session.
 - `truncated: true`: the result was cut to fit. `response_text` keeps the end of the answer, and the full log is in `events_path`. With `pending_total`, more requests are open than listed: answer the listed ones, then poll. A request with `too_large: true` has no options or questions: deny, decline or cancel it.
 - `warnings`: read them.
+- `agy_version_untested: true`: the user's `agy` is newer than the version this bridge was tested with. It runs as usual. If something behaves oddly, tell the user the `agy` version.
 - Errors have `code`, `message`, `details`, `retryable` and `action`. Do what `action` says. After `DAEMON_UNAVAILABLE` the call may have been accepted: look in `status` before you send the prompt again.
 
 ## Writing in a checkout
@@ -74,6 +77,7 @@ The bridge answers only two kinds by itself: a command identical to one you allo
 
 - **You decide** routine, reversible steps that belong to the task. Permission: `decision: "allow"` or `"deny"`. Question: `action: "accept"` with `responses` (an option or `other_text`, not both), or `"decline"`, which lets `agy` go on without an answer.
 - **Ask the user first** about pushing, publishing, deleting data, credentials, system settings, paths outside the task, anything that cannot be undone, and product or design choices that are open.
+- **How to ask the user:** use your harness's own tool for asking the user a question if it has one, so the user gets its native card, else ask in the chat. Show the exact command, path or question, and the deadline.
 
 Answer several requests in one `reply` with `answers`. Another request can appear in the next result.
 
