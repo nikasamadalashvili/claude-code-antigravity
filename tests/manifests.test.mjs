@@ -195,6 +195,29 @@ test("Codex, Cursor and Gemini plugin files are exactly what docs/contracts.md s
     mcpServers: "./.mcp.json"
   });
 
+  // Codex as `codex plugin add` installs it: the plugin folder, with its own manifest and MCP file.
+  assert.deepEqual(
+    listDirIgnoringDsStore(path.join(PLUGIN_ROOT, ".codex-plugin")),
+    ["mcp.json", "plugin.json"],
+    "plugins/antigravity/.codex-plugin/ must contain only plugin.json and mcp.json"
+  );
+  assert.deepEqual(readJson("plugins/antigravity/.codex-plugin/plugin.json"), {
+    name: "antigravity",
+    version,
+    description,
+    skills: "./skills/",
+    mcpServers: "./.codex-plugin/mcp.json"
+  });
+  assert.deepEqual(readJson("plugins/antigravity/.codex-plugin/mcp.json"), {
+    mcpServers: {
+      antigravity: {
+        command: "node",
+        args: ["./scripts/mcp-server.mjs"],
+        cwd: "."
+      }
+    }
+  });
+
   // Cursor: its own MCP file, named in its plugin file.
   assert.deepEqual(readJson(".cursor-plugin/mcp.json"), {
     mcpServers: {
@@ -264,11 +287,16 @@ const HARNESSES = {
       return expandVariables(file.mcpServers.antigravity, { CLAUDE_PLUGIN_ROOT: root });
     }
   },
+  // Measured with Codex CLI 0.171 on 2026-12-14: `codex plugin marketplace add <repo>` reads
+  // .claude-plugin/marketplace.json, and `codex plugin add` copies that plugin's `source` folder. It reads
+  // the MCP file named in that folder's .codex-plugin/plugin.json, else the folder's .mcp.json. It expands
+  // no variables and joins a relative cwd to the copied folder.
   Codex: {
-    install: { from: ".", paths: [".codex-plugin", ".mcp.json", "plugins"] },
+    install: { from: readJson(".claude-plugin/marketplace.json").plugins.find((p) => p.name === "antigravity").source, paths: ["."] },
     launch: (root) => {
-      const manifest = JSON.parse(fs.readFileSync(path.join(root, ".codex-plugin", "plugin.json"), "utf8"));
-      const entry = JSON.parse(fs.readFileSync(path.join(root, manifest.mcpServers), "utf8")).mcpServers.antigravity;
+      const manifestPath = path.join(root, ".codex-plugin", "plugin.json");
+      const mcpFile = fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, "utf8")).mcpServers : "./.mcp.json";
+      const entry = JSON.parse(fs.readFileSync(path.join(root, mcpFile), "utf8")).mcpServers.antigravity;
       return {
         command: entry.command,
         args: entry.args,

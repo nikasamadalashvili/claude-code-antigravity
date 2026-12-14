@@ -4,7 +4,7 @@
 // Sets or checks the release version in every manifest: package.json,
 // plugins/antigravity/.claude-plugin/plugin.json, .claude-plugin/marketplace.json
 // (metadata.version and plugins[antigravity].version), .cursor-plugin/plugin.json,
-// .codex-plugin/plugin.json, and gemini-extension.json.
+// .codex-plugin/plugin.json, plugins/antigravity/.codex-plugin/plugin.json, and gemini-extension.json.
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -73,6 +73,18 @@ const TARGETS = [
   },
   {
     file: ".codex-plugin/plugin.json",
+    values: [
+      {
+        label: "version",
+        get: (json) => json.version,
+        set: (json, version) => {
+          json.version = version;
+        }
+      }
+    ]
+  },
+  {
+    file: "plugins/antigravity/.codex-plugin/plugin.json",
     values: [
       {
         label: "version",

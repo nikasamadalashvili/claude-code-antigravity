@@ -16,6 +16,7 @@ const PLUGIN_JSON = path.join("plugins", "antigravity", ".claude-plugin", "plugi
 const MARKETPLACE_JSON = path.join(".claude-plugin", "marketplace.json");
 const CURSOR_PLUGIN_JSON = path.join(".cursor-plugin", "plugin.json");
 const CODEX_PLUGIN_JSON = path.join(".codex-plugin", "plugin.json");
+const PLUGIN_CODEX_JSON = path.join("plugins", "antigravity", ".codex-plugin", "plugin.json");
 const GEMINI_EXTENSION_JSON = "gemini-extension.json";
 
 // Local helpers: this test does not depend on the shared tests/helpers.mjs.
@@ -68,6 +69,10 @@ function makeVersionFixture(t) {
     name: "antigravity",
     version: "0.1.0"
   });
+  writeJson(path.join(root, PLUGIN_CODEX_JSON), {
+    name: "antigravity",
+    version: "0.1.0"
+  });
   writeJson(path.join(root, GEMINI_EXTENSION_JSON), {
     name: "antigravity",
     version: "0.1.0"
@@ -76,7 +81,7 @@ function makeVersionFixture(t) {
   return root;
 }
 
-test("bump-version updates all 6 release manifests", (t) => {
+test("bump-version updates all 7 release manifests", (t) => {
   const root = makeVersionFixture(t);
 
   const result = runScript(["--root", root, "1.2.3"]);
@@ -88,6 +93,7 @@ test("bump-version updates all 6 release manifests", (t) => {
   assert.equal(readJson(path.join(root, MARKETPLACE_JSON)).plugins[0].version, "1.2.3");
   assert.equal(readJson(path.join(root, CURSOR_PLUGIN_JSON)).version, "1.2.3");
   assert.equal(readJson(path.join(root, CODEX_PLUGIN_JSON)).version, "1.2.3");
+  assert.equal(readJson(path.join(root, PLUGIN_CODEX_JSON)).version, "1.2.3");
   assert.equal(readJson(path.join(root, GEMINI_EXTENSION_JSON)).version, "1.2.3");
 
   const check = runScript(["--root", root, "--check", "1.2.3"]);
@@ -110,13 +116,15 @@ test("bump-version check mode reports stale metadata across all manifests", (t) 
   assert.match(result.stderr, /\.claude-plugin\/marketplace\.json plugins\[antigravity\]\.version/);
   assert.match(result.stderr, /\.cursor-plugin\/plugin\.json version/);
   assert.match(result.stderr, /\.codex-plugin\/plugin\.json version/);
+  assert.match(result.stderr, /plugins\/antigravity\/\.codex-plugin\/plugin\.json version/);
   assert.match(result.stderr, /gemini-extension\.json version/);
 });
 
 test("bump-version check mode catches drift in any single harness manifest", (t) => {
   for (const [relPath, expectedPattern] of [
     [CURSOR_PLUGIN_JSON, /\.cursor-plugin\/plugin\.json version/],
-    [CODEX_PLUGIN_JSON, /\.codex-plugin\/plugin\.json version/],
+    [CODEX_PLUGIN_JSON, /^\.codex-plugin\/plugin\.json version/m],
+    [PLUGIN_CODEX_JSON, /plugins\/antigravity\/\.codex-plugin\/plugin\.json version/],
     [GEMINI_EXTENSION_JSON, /gemini-extension\.json version/]
   ]) {
     const root = makeVersionFixture(t);

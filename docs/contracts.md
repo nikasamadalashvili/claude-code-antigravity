@@ -17,14 +17,14 @@ All runtime code, libraries, MCP server, and the canonical `SKILL.md` live insid
 .
 ├── package.json                                  # "type":"module", "private":true, "engines":{"node":">=22"},
 │                                                 # zero runtime dependencies, "bin":{"agy-bridge":"./plugins/antigravity/scripts/agy-bridge.mjs"}
-├── .mcp.json                                     # MCP manifest for Codex ("cwd": ".", relative args)
+├── .mcp.json                                     # MCP manifest of the root Codex manifest ("cwd": ".", relative args); not used by `codex plugin add`
 ├── .claude-plugin/
 │   └── marketplace.json                          # Claude Code marketplace pointing to "./plugins/antigravity"
 ├── .cursor-plugin/
 │   ├── plugin.json                               # Cursor declarative manifest (./plugins/antigravity/skills/, ./.cursor-plugin/mcp.json)
 │   └── mcp.json                                  # MCP manifest for Cursor (${CURSOR_PLUGIN_ROOT}/plugins/antigravity/scripts/mcp-server.mjs)
 ├── .codex-plugin/
-│   └── plugin.json                               # Codex declarative manifest (./plugins/antigravity/skills/, ./.mcp.json; "./" paths, no "..")
+│   └── plugin.json                               # Root Codex manifest (./plugins/antigravity/skills/, ./.mcp.json); not used by `codex plugin add`, which installs plugins/antigravity
 ├── gemini-extension.json                         # Gemini CLI extension manifest, untested (${extensionPath}/plugins/antigravity/scripts/mcp-server.mjs)
 ├── .agents/
 │   └── skills/
@@ -32,7 +32,7 @@ All runtime code, libraries, MCP server, and the canonical `SKILL.md` live insid
 ├── skills/
 │   └── antigravity -> ../plugins/antigravity/skills/antigravity          # Relative inward symlink (Gemini CLI extension)
 ├── scripts/
-│   └── bump-version.mjs                          # Syncs all 6 versioned JSON manifests
+│   └── bump-version.mjs                          # Syncs all 7 versioned JSON manifests
 ├── docs/
 │   ├── conventions.md                            # Binding coding & protocol conventions
 │   ├── contracts.md                              # This file
@@ -47,6 +47,9 @@ All runtime code, libraries, MCP server, and the canonical `SKILL.md` live insid
 │       ├── .claude-plugin/
 │       │   └── plugin.json                       # Only plugin.json inside .claude-plugin/; read at runtime for bridge_version
 │       ├── .mcp.json                             # Claude Code MCP manifest (${CLAUDE_PLUGIN_ROOT}/scripts/mcp-server.mjs)
+│       ├── .codex-plugin/
+│       │   ├── plugin.json                       # Codex manifest that `codex plugin add` reads (./skills/, ./.codex-plugin/mcp.json)
+│       │   └── mcp.json                          # MCP manifest for Codex ("cwd": ".", args ./scripts/mcp-server.mjs; Codex expands no variables)
 │       ├── assets/
 │       │   ├── icon.png
 │       │   └── icon.svg
@@ -125,7 +128,7 @@ All runtime code, libraries, MCP server, and the canonical `SKILL.md` live insid
    ```
    Zero `"dependencies"` (runtime built-ins only).
 2. **Runtime `bridge_version` source:** `lib/session-state.mjs:readBridgeVersion()` reads `new URL("../../.claude-plugin/plugin.json", import.meta.url)` (`plugins/antigravity/.claude-plugin/plugin.json`). This file always exists inside `${CLAUDE_PLUGIN_ROOT}` after Claude Code marketplace installation and is kept synced with `package.json` by `scripts/bump-version.mjs`.
-3. **Version alignment:** All versioned manifests (`.cursor-plugin/plugin.json`, `.codex-plugin/plugin.json`, `gemini-extension.json`) have the same `"version"` as `package.json` (`"0.1.1"` until the release bump). `.mcp.json` files have no version. Omit `version` from `SKILL.md` `metadata` (`metadata: { author: nikasamadalashvili }`) so YAML never drifts from JSON manifests.
+3. **Version alignment:** All versioned manifests (`.cursor-plugin/plugin.json`, `.codex-plugin/plugin.json`, `plugins/antigravity/.codex-plugin/plugin.json`, `gemini-extension.json`) have the same `"version"` as `package.json` (`"0.1.1"` until the release bump). `.mcp.json` files have no version. Omit `version` from `SKILL.md` `metadata` (`metadata: { author: nikasamadalashvili }`) so YAML never drifts from JSON manifests.
 4. **Canonical Skill Sharing (Zero Drift):**
    - `plugins/antigravity/skills/antigravity/SKILL.md` is the **only** real `SKILL.md` file.
    - `.agents/skills/antigravity` -> `../../plugins/antigravity/skills/antigravity` (relative inward symlink).
@@ -189,6 +192,19 @@ All runtime code, libraries, MCP server, and the canonical `SKILL.md` live insid
        "skills": "./plugins/antigravity/skills/",
        "mcpServers": "./.mcp.json"
      }
+     ```
+   - `plugins/antigravity/.codex-plugin/plugin.json` and `plugins/antigravity/.codex-plugin/mcp.json`. These are what Codex uses. Measured with Codex CLI 0.171 on 2026-12-14: `codex plugin marketplace add <repo>` reads `.claude-plugin/marketplace.json`, and `codex plugin add antigravity@antigravity-plugin-cc` copies `plugins/antigravity`. It reads the MCP file named by that folder's `.codex-plugin/plugin.json`, else its `.mcp.json`, expands no variables (so `${CLAUDE_PLUGIN_ROOT}` failed with "Cannot find module"), and joins a relative `cwd` to the copied folder:
+     ```json
+     {
+       "name": "antigravity",
+       "version": "0.1.1",
+       "description": "Unofficial cross-harness bridge to Google's Antigravity CLI (agy) over ACP with hybrid permission and question control. Not affiliated with Google.",
+       "skills": "./skills/",
+       "mcpServers": "./.codex-plugin/mcp.json"
+     }
+     ```
+     ```json
+     { "mcpServers": { "antigravity": { "command": "node", "args": ["./scripts/mcp-server.mjs"], "cwd": "." } } }
      ```
    - `gemini-extension.json`:
      ```json
@@ -1583,7 +1599,8 @@ Versions are `x.y.z` only: the bridge compares the three numbers, so a prereleas
 | 3 | `.claude-plugin/marketplace.json` | `metadata.version`, `plugins[antigravity].version` |
 | 4 | `.cursor-plugin/plugin.json` | `version` |
 | 5 | `.codex-plugin/plugin.json` | `version` |
-| 6 | `gemini-extension.json` | `version` |
+| 6 | `plugins/antigravity/.codex-plugin/plugin.json` | `version` |
+| 7 | `gemini-extension.json` | `version` |
 
 ### 7.3 `.github/workflows/ci.yml` Updates (Task 5.5)
 

@@ -75,7 +75,12 @@ env_vars = ["SSH_AUTH_SOCK", "XDG_STATE_HOME", "ANTIGRAVITY_BRIDGE_STATE"]
 
 `env_vars` is there because Codex passes only a few variables to an MCP server, and `codex mcp add` does not set it ([what follows from that](docs/limits.md#other-limits)).
 
-The repository is also a Codex plugin (`.codex-plugin/plugin.json` with `.mcp.json`).
+Or install it as a Codex plugin, which also brings the skill:
+
+```bash
+codex plugin marketplace add nikasamadalashvili/claude-code-antigravity
+codex plugin add antigravity@antigravity-plugin-cc
+```
 
 ### Cursor
 
