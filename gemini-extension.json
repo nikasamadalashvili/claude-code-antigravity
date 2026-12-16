@@ -1,11 +1,13 @@
 {
   "name": "antigravity",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Unofficial cross-harness bridge to Google's Antigravity CLI (agy) over ACP with hybrid permission and question control. Not affiliated with Google.",
   "mcpServers": {
     "antigravity": {
       "command": "node",
-      "args": ["${extensionPath}/plugins/antigravity/scripts/mcp-server.mjs"],
+      "args": [
+        "${extensionPath}/plugins/antigravity/scripts/mcp-server.mjs"
+      ],
       "cwd": "${extensionPath}"
     }
   }
