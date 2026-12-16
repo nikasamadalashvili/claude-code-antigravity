@@ -6,7 +6,7 @@
 
 ```mermaid
 flowchart TD
-    H["Claude Code, Codex, Cursor, a terminal"]
+    H["Claude Code, Codex, Grok Build, a terminal"]
     CLI["agy-bridge (command line)"]
     MCP["agy-bridge mcp (MCP server)"]
     DAEMON["Daemon<br/>one for each macOS user"]

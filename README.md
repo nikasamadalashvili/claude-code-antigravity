@@ -2,7 +2,7 @@
 
 # antigravity ACP bridge
 
-**An unofficial bridge that lets Claude Code, Codex and Cursor give work to Google's official Antigravity CLI (`agy`), on your own Antigravity subscription.**
+**An unofficial bridge that lets Claude Code, Codex and Grok Build give work to Google's official Antigravity CLI (`agy`), on your own Antigravity subscription.**
 
 [![CI](https://github.com/nikasamadalashvili/claude-code-antigravity/actions/workflows/ci.yml/badge.svg)](https://github.com/nikasamadalashvili/claude-code-antigravity/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/nikasamadalashvili/claude-code-antigravity)](https://github.com/nikasamadalashvili/claude-code-antigravity/releases)
@@ -19,19 +19,19 @@
 
 - `npm test` runs the bridge against a fake `agy`.
 - The behaviour of `agy` itself was measured by driving it directly, without this bridge, on versions 1.5.28 and 1.5.29. [Known limits](docs/limits.md) says which fact comes from which version.
-- The bridge ran once with the real `agy` 1.5.29 on one Mac (2026-12-11): git, file edits, requests and questions, `/plan`, denying, cancelling, sleep and wake, crashes, steering and the write lock. All 20 checks passed, two of them after a fix.
-- The plugin files have not been loaded in a real Claude Code, Codex or Cursor yet.
+- The bridge ran with the real `agy` 1.5.29 on one Mac (2026-12-11): git, file edits, requests and questions, `/plan`, denying, cancelling, sleep and wake, crashes, steering and the write lock. All 20 checks passed, two of them after a fix. The two long waits (a request that stays open for 20 minutes, and the limit of 15 minutes without contact) passed with 1.5.30 (2026-12-14).
+- The plugin was tried by hand with the real `agy` in Claude Code 2.1.346, Codex CLI 0.171 and Grok Build 2.0.21 (2026-12-11 to 2026-12-16): loading it from another project, a permission request, stopping a call, and a turn longer than 90 seconds. Stopping a call from Claude Code was checked with the fake `agy`.
 
 | Harness | State |
 |---|---|
-| Claude Code, Codex, Cursor | Supported |
+| Claude Code, Codex, Grok Build | Supported |
 | OpenCode, Gemini CLI, Hermes | Untested |
 
 ## Requirements
 
 - macOS
 - Node.js 22 or newer. There are no npm dependencies.
-- The official [Antigravity CLI](https://antigravity.google/docs/install), version 1.5.28 or newer, signed in (run `agy` once in a terminal). A version newer than 1.5.28 is accepted, and the results of `run` and `reply` then have `agy_version_untested: true`.
+- The official [Antigravity CLI](https://antigravity.google/docs/install), version 1.5.28 or newer, signed in (run `agy` once in a terminal). A version newer than 1.5.29 is accepted, and the results of `run` and `reply` then have `agy_version_untested: true`.
 
 ## Install
 
@@ -82,22 +82,16 @@ codex plugin marketplace add nikasamadalashvili/claude-code-antigravity
 codex plugin add antigravity@antigravity-plugin-cc
 ```
 
-### Cursor
+### Grok Build
 
-Add this to `~/.cursor/mcp.json`:
+Grok Build also loads the plugins that Claude Code has installed, so with the plugin in Claude Code there is nothing to do. Without Claude Code:
 
-```json
-{
-  "mcpServers": {
-    "antigravity": {
-      "command": "agy-bridge",
-      "args": ["mcp"]
-    }
-  }
-}
+```bash
+grok plugin marketplace add nikasamadalashvili/claude-code-antigravity
+grok plugin install antigravity --trust
 ```
 
-The repository is also a Cursor plugin (`.cursor-plugin/plugin.json` with `.cursor-plugin/mcp.json`).
+In Grok Build, `Ctrl+C` stops a running call. `Esc` does not.
 
 ### Untested harnesses
 

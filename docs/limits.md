@@ -4,11 +4,9 @@
 
 ## What has not been tried
 
-- **More than one run with the real `agy`.** The bridge ran once with `agy` 1.5.29, on one Mac with one account (2026-12-11). The tests use a fake `agy`. The facts about `agy` below come from that run and from probes that drove `agy acp` directly.
-- **Long waits with the real `agy`:** a request that stays open for 20 minutes, and the limit of 15 minutes without contact.
-- **The plugin files in a real Claude Code, Codex or Cursor.** A test starts the MCP server the way each file describes. For Codex that follows its source code, for Cursor the plugin documentation.
+- **More than a few runs with the real `agy`.** The bridge ran on one Mac with one account: the full set of checks once with 1.5.29 (2026-12-11), the long waits with 1.5.30, and the plugin by hand in Claude Code, Codex and Grok Build with 1.5.29 to 1.5.32. The tests use a fake `agy`. The facts about `agy` below come from the run with 1.5.29 and from probes that drove `agy acp` directly.
+- **Stopping a call from Claude Code with the real `agy`.** It was checked with the fake one. In Codex and Grok Build it was checked with the real one.
 - **OpenCode, Gemini CLI and Hermes.** They are untested.
-- **The tool time limits of Codex and Cursor.** The wait of at most 110 seconds was chosen for Claude Code.
 
 ## What was measured on which `agy` version
 
@@ -31,7 +29,7 @@
 
 Not measured: denying a file write, what `agy` does after a plan is approved, whether `agy` runs the second command in `/plan /goal x`, and whether the bridge finds every background command.
 
-The bridge accepts `agy` 1.5.28 and newer. The measured version is 1.5.28, so 1.5.29 also gets `agy_version_untested: true`.
+The bridge accepts `agy` 1.5.28 and newer. The newest measured version is 1.5.29, so 1.5.30 and newer get `agy_version_untested: true`.
 
 ## Not a safety barrier
 
@@ -60,9 +58,9 @@ The bridge accepts `agy` 1.5.28 and newer. The measured version is 1.5.28, so 1.
 
 ## Other limits
 
-- **Waiting for a person.** A turn and its open requests are cancelled after 15 minutes in which nobody polls or replies. The harness must keep polling while you think.
+- **Waiting for a person.** A turn and its open requests are cancelled after 15 minutes in which nobody polls or replies. An agent that waits for your answer cannot poll, so answer within 15 minutes of the request. Later, the agent has to send a new prompt.
 - **Quota is checked before a prompt, not during a turn.** A long turn can use up the rest. `agy` may then spend paid AI credits if its setting `useG1Credits` is on. It is off by default according to `agy`'s documentation, and the bridge does not read it.
-- **Codex passes only a short list of variables to an MCP server**, for example `PATH` and `HOME` (read in its source, `main`, 2026-12-11, `codex-rs/rmcp-client/src/utils.rs`; not measured with a real Codex). So `agy` in a session that Codex starts or wakes has no `SSH_AUTH_SOCK`, and `git push` over SSH finds no agent. If your shell sets `XDG_STATE_HOME` or `ANTIGRAVITY_BRIDGE_STATE`, Codex uses another state folder than the other harnesses, and one of them gets `STATE_DIR_MISMATCH`. The `env_vars` line in the [Codex setup](../README.md#codex) passes these three on. `codex mcp add` and the plugin's `.mcp.json` do not set it.
+- **Codex passes only a short list of variables to an MCP server**, for example `PATH` and `HOME` (read in its source, `main`, 2026-12-11, `codex-rs/rmcp-client/src/utils.rs`; not measured with a real Codex). So `agy` in a session that Codex starts or wakes has no `SSH_AUTH_SOCK`, and `git push` over SSH finds no agent. If your shell sets `XDG_STATE_HOME` or `ANTIGRAVITY_BRIDGE_STATE`, Codex uses another state folder than the other harnesses, and one of them gets `STATE_DIR_MISMATCH`. The `env_vars` line in the [Codex setup](../README.md#codex) passes these three on. `codex mcp add` and the Codex plugin do not set it.
 - **`system_prompt_append`** may change how `agy` counts usage ([antigravity-cli#2037](https://github.com/google-antigravity/antigravity-cli/issues/2037)). The question is open there. The bridge sends it only when the caller passes it. If `agy` does not offer it, the session runs without it and the result has the warning `system_prompt_append_unsupported`.
 - **An empty conversation can stay in `agy`** when a start is cancelled or times out while `agy` is creating the conversation.
 - **The path of the socket** must be shorter than 104 bytes. A longer `AGY_BRIDGE_SOCKET_DIR` gives `SOCKET_PATH_TOO_LONG`.

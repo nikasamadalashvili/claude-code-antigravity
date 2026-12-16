@@ -166,7 +166,7 @@ test("Claude Code manifests follow strict plugin and MCP rules", () => {
   });
 });
 
-test("Codex, Cursor and Gemini plugin files are exactly what docs/contracts.md section 1.1 says", () => {
+test("Codex, Grok Build and Gemini plugin files are exactly what docs/contracts.md section 1.1 says", () => {
   const { version } = readJson("package.json");
   const description =
     "Unofficial cross-harness bridge to Google's Antigravity CLI (agy) over ACP with hybrid permission and question control. Not affiliated with Google.";
@@ -218,7 +218,7 @@ test("Codex, Cursor and Gemini plugin files are exactly what docs/contracts.md s
     }
   });
 
-  // Cursor: its own MCP file, named in its plugin file.
+  // Grok Build reads .cursor-plugin/ when it installs from the repository itself.
   assert.deepEqual(readJson(".cursor-plugin/mcp.json"), {
     mcpServers: {
       antigravity: {
@@ -227,7 +227,7 @@ test("Codex, Cursor and Gemini plugin files are exactly what docs/contracts.md s
       }
     }
   });
-  const cursor = readJson(".cursor-plugin/plugin.json");
+  const grok = readJson(".cursor-plugin/plugin.json");
 
   assert.deepEqual(readJson("gemini-extension.json"), {
     name: "antigravity",
@@ -242,14 +242,14 @@ test("Codex, Cursor and Gemini plugin files are exactly what docs/contracts.md s
     }
   });
 
-  for (const [harness, manifest] of Object.entries({ codex, cursor })) {
+  for (const [harness, manifest] of Object.entries({ codex, grok })) {
     assert.match(manifest.name, KEBAB_RE);
     assertStrictRelativeRepoPath(manifest.skills, `${harness}.skills`);
     assertStrictRelativeRepoPath(manifest.mcpServers, `${harness}.mcpServers`);
   }
 });
 
-test("the Cursor plugin file has only documented keys", () => {
+test("the .cursor-plugin file has only documented keys", () => {
   const { version } = readJson("package.json");
   assert.deepEqual(readJson(".cursor-plugin/plugin.json"), {
     name: "antigravity",
@@ -277,8 +277,10 @@ function expandVariables(entry, variables) {
 /**
  * How each harness turns its plugin file into a process. `install` is what the harness copies;
  * `launch` returns { command, args, cwd }, where cwd undefined means: the user's current project.
- * The Codex rule is from its source (docs/conventions.md section 5.2), the others from their docs.
+ * The rules of Codex and Grok Build were measured, the others are from their docs.
  */
+const MARKETPLACE_SOURCE = readJson(".claude-plugin/marketplace.json").plugins.find((p) => p.name === "antigravity").source;
+
 const HARNESSES = {
   "Claude Code": {
     install: { from: "plugins/antigravity", paths: ["."] },
@@ -287,12 +289,31 @@ const HARNESSES = {
       return expandVariables(file.mcpServers.antigravity, { CLAUDE_PLUGIN_ROOT: root });
     }
   },
+  // Measured with Grok Build 2.0.21 on 2026-12-16: from the marketplace, and from the plugins that Claude Code
+  // has installed, it uses the plugin folder and expands ${CLAUDE_PLUGIN_ROOT}.
+  "Grok Build, from the marketplace": {
+    install: { from: MARKETPLACE_SOURCE, paths: ["."] },
+    launch: (root) => {
+      const file = JSON.parse(fs.readFileSync(path.join(root, ".mcp.json"), "utf8"));
+      return expandVariables(file.mcpServers.antigravity, { CLAUDE_PLUGIN_ROOT: root });
+    }
+  },
+  // Measured the same day: `grok plugin install <repository>` copies the repository, reads .cursor-plugin/
+  // and expands ${CURSOR_PLUGIN_ROOT}. Without that folder it used the root .mcp.json and did not start.
+  "Grok Build, from the repository": {
+    install: { from: ".", paths: [".cursor-plugin", ".mcp.json", "plugins"] },
+    launch: (root) => {
+      const manifest = JSON.parse(fs.readFileSync(path.join(root, ".cursor-plugin", "plugin.json"), "utf8"));
+      const entry = JSON.parse(fs.readFileSync(path.join(root, manifest.mcpServers), "utf8")).mcpServers.antigravity;
+      return expandVariables(entry, { CURSOR_PLUGIN_ROOT: root });
+    }
+  },
   // Measured with Codex CLI 0.171 on 2026-12-14: `codex plugin marketplace add <repo>` reads
   // .claude-plugin/marketplace.json, and `codex plugin add` copies that plugin's `source` folder. It reads
   // the MCP file named in that folder's .codex-plugin/plugin.json, else the folder's .mcp.json. It expands
   // no variables and joins a relative cwd to the copied folder.
   Codex: {
-    install: { from: readJson(".claude-plugin/marketplace.json").plugins.find((p) => p.name === "antigravity").source, paths: ["."] },
+    install: { from: MARKETPLACE_SOURCE, paths: ["."] },
     launch: (root) => {
       const manifestPath = path.join(root, ".codex-plugin", "plugin.json");
       const mcpFile = fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, "utf8")).mcpServers : "./.mcp.json";
@@ -302,14 +323,6 @@ const HARNESSES = {
         args: entry.args,
         cwd: typeof entry.cwd === "string" && !path.isAbsolute(entry.cwd) ? path.join(root, entry.cwd) : entry.cwd
       };
-    }
-  },
-  Cursor: {
-    install: { from: ".", paths: [".cursor-plugin", ".mcp.json", "plugins"] },
-    launch: (root) => {
-      const manifest = JSON.parse(fs.readFileSync(path.join(root, ".cursor-plugin", "plugin.json"), "utf8"));
-      const entry = JSON.parse(fs.readFileSync(path.join(root, manifest.mcpServers), "utf8")).mcpServers.antigravity;
-      return expandVariables(entry, { CURSOR_PLUGIN_ROOT: root });
     }
   },
   "Gemini CLI": {

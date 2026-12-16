@@ -294,7 +294,7 @@ test("system_prompt_append reaches agy only when asked for, and its absence is a
 
 test("a newer agy runs and is reported as untested, an older one is refused", async (t) => {
   const bridge = await setUp(t);
-  const newer = await bridge.run({ cwd: bridge.cwd, prompt: "hi" }, { env: { ...bridge.env, FAKE_ACP_VERSION: "1.5.29" } });
+  const newer = await bridge.run({ cwd: bridge.cwd, prompt: "hi" }, { env: { ...bridge.env, FAKE_ACP_VERSION: "1.5.30" } });
   assert.equal(newer.status, "idle");
   assert.equal(newer.agy_version_untested, true);
   const error = await bridge.refused("run", { cwd: bridge.cwd, prompt: "hi" }, { env: { ...bridge.env, FAKE_ACP_VERSION: "1.5.27" } });

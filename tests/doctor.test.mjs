@@ -89,12 +89,12 @@ describe("the checks", () => {
   });
 
   it("a newer agy passes with a notice that it is untested", async () => {
-    const { env } = setUp({ FAKE_ACP_VERSION: "1.5.29" });
+    const { env } = setUp({ FAKE_ACP_VERSION: "1.5.30" });
     const report = await runDoctor({ env });
     assert.equal(report.ok, true);
-    assert.deepEqual(report.checks.agy, { ok: true, bin: FAKE_ACP, version: "1.5.29", untested: true });
-    assert.match(report.notes.agy_version, /1\.5\.29 is newer than 1\.5\.28.*not fully measured/);
-    assert.match(formatDoctorText(report), /\[PASS\] agy: .* 1\.5\.29 .*untested/);
+    assert.deepEqual(report.checks.agy, { ok: true, bin: FAKE_ACP, version: "1.5.30", untested: true });
+    assert.match(report.notes.agy_version, /1\.5\.30 is newer than 1\.5\.29.*not fully measured/);
+    assert.match(formatDoctorText(report), /\[PASS\] agy: .* 1\.5\.30 .*untested/);
   });
 
   it("an old agy fails with the found and the minimum version", async () => {
@@ -277,7 +277,7 @@ describe("the daemon check", () => {
 
 describe("notes, snippets and text", () => {
   it("has a snippet for every harness, and lists supported and untested ones apart", async () => {
-    assert.deepEqual(SUPPORTED_HARNESSES, ["claude_code", "codex_cli", "cursor"]);
+    assert.deepEqual(SUPPORTED_HARNESSES, ["claude_code", "codex_cli", "grok_build"]);
     assert.deepEqual(UNTESTED_HARNESSES, ["opencode", "gemini_cli", "hermes"]);
     const { env } = setUp();
     const report = await runDoctor({ env });
@@ -288,13 +288,14 @@ describe("notes, snippets and text", () => {
     const envVars = 'env_vars = ["SSH_AUTH_SOCK", "XDG_STATE_HOME", "ANTIGRAVITY_BRIDGE_STATE"]';
     assert.ok(report.snippets.codex_cli.split("\n").includes(envVars), report.snippets.codex_cli);
     assert.ok(fs.readFileSync(path.join(REPO_ROOT, "README.md"), "utf8").includes(`\n${envVars}\n`), "README.md has the same line");
-    assert.match(report.snippets.cursor, /"mcpServers"/);
+    assert.match(report.snippets.grok_build, /grok plugin install antigravity --trust/);
+    assert.match(report.snippets.grok_build, /grok mcp add antigravity -- agy-bridge mcp/);
     assert.match(report.snippets.opencode, /"type": "local"/);
     assert.match(report.snippets.gemini_cli, /gemini extensions install/);
     assert.match(report.snippets.hermes, /mcp_servers:/);
 
     const text = formatDoctorText(report);
-    const order = ["Supported harnesses", "Claude Code", "Codex CLI", "Cursor", "Untested harnesses", "OpenCode", "Gemini CLI", "Hermes"];
+    const order = ["Supported harnesses", "Claude Code", "Codex CLI", "Grok Build", "Untested harnesses", "OpenCode", "Gemini CLI", "Hermes"];
     const positions = order.map((heading) => text.indexOf(`\n--- ${heading} ---`) + 1 || text.indexOf(`\n${heading}`) + 1);
     assert.ok(positions.every((position) => position > 0), JSON.stringify(positions));
     assert.deepEqual(positions, [...positions].sort((a, b) => a - b));

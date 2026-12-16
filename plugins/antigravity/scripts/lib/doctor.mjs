@@ -24,13 +24,13 @@ import {
   resolveStateRoot
 } from "./session-state.mjs";
 
-export const SUPPORTED_HARNESSES = Object.freeze(["claude_code", "codex_cli", "cursor"]);
+export const SUPPORTED_HARNESSES = Object.freeze(["claude_code", "codex_cli", "grok_build"]);
 export const UNTESTED_HARNESSES = Object.freeze(["opencode", "gemini_cli", "hermes"]);
 
 const HARNESS_LABELS = {
   claude_code: "Claude Code",
   codex_cli: "Codex CLI",
-  cursor: "Cursor",
+  grok_build: "Grok Build",
   opencode: "OpenCode",
   gemini_cli: "Gemini CLI",
   hermes: "Hermes"
@@ -65,20 +65,13 @@ function buildHarnessSnippets() {
       'env_vars = ["SSH_AUTH_SOCK", "XDG_STATE_HOME", "ANTIGRAVITY_BRIDGE_STATE"]'
     ].join("\n"),
 
-    cursor: [
-      "# Add to ~/.cursor/mcp.json (or load this repo via .cursor-plugin/plugin.json):",
-      JSON.stringify(
-        {
-          mcpServers: {
-            antigravity: {
-              command: "agy-bridge",
-              args: ["mcp"]
-            }
-          }
-        },
-        null,
-        2
-      )
+    grok_build: [
+      "# Grok Build also loads the plugins that Claude Code has installed. Without Claude Code (MCP server + skill):",
+      `grok plugin marketplace add ${MARKETPLACE_REPO}`,
+      "grok plugin install antigravity --trust",
+      "",
+      "# Or register the stdio MCP server directly:",
+      "grok mcp add antigravity -- agy-bridge mcp"
     ].join("\n"),
 
     opencode: [

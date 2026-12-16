@@ -16,7 +16,7 @@ import { readJson, writeJsonAtomic } from "./session-state.mjs";
 export const MIN_NODE_MAJOR = 22;
 export const MIN_AGY_VERSION = "1.5.28";
 /** The newest agy whose behaviour was measured. A newer one runs and is reported as untested. */
-export const MEASURED_AGY_VERSION = "1.5.28";
+export const MEASURED_AGY_VERSION = "1.5.29";
 export const VERSION_TIMEOUT_MS = 5_000;
 export const USAGE_TIMEOUT_MS = 10_000;
 export const CLEAN_TIMEOUT_MS = 10_000;

@@ -21,8 +21,8 @@ All runtime code, libraries, MCP server, and the canonical `SKILL.md` live insid
 ├── .claude-plugin/
 │   └── marketplace.json                          # Claude Code marketplace pointing to "./plugins/antigravity"
 ├── .cursor-plugin/
-│   ├── plugin.json                               # Cursor declarative manifest (./plugins/antigravity/skills/, ./.cursor-plugin/mcp.json)
-│   └── mcp.json                                  # MCP manifest for Cursor (${CURSOR_PLUGIN_ROOT}/plugins/antigravity/scripts/mcp-server.mjs)
+│   ├── plugin.json                               # What Grok Build reads when it installs from the repository itself (./plugins/antigravity/skills/, ./.cursor-plugin/mcp.json)
+│   └── mcp.json                                  # Its MCP manifest (${CURSOR_PLUGIN_ROOT}/plugins/antigravity/scripts/mcp-server.mjs)
 ├── .codex-plugin/
 │   └── plugin.json                               # Root Codex manifest (./plugins/antigravity/skills/, ./.mcp.json); not used by `codex plugin add`, which installs plugins/antigravity
 ├── gemini-extension.json                         # Gemini CLI extension manifest, untested (${extensionPath}/plugins/antigravity/scripts/mcp-server.mjs)
@@ -110,7 +110,7 @@ All runtime code, libraries, MCP server, and the canonical `SKILL.md` live insid
    ```json
    {
      "name": "antigravity-plugin-cc",
-     "version": "0.1.1",
+     "version": "0.2.0",
      "private": true,
      "type": "module",
      "description": "Unofficial cross-harness bridge to Google's Antigravity CLI (agy) over ACP with hybrid permission/question control. Not affiliated with Google.",
@@ -128,7 +128,7 @@ All runtime code, libraries, MCP server, and the canonical `SKILL.md` live insid
    ```
    Zero `"dependencies"` (runtime built-ins only).
 2. **Runtime `bridge_version` source:** `lib/session-state.mjs:readBridgeVersion()` reads `new URL("../../.claude-plugin/plugin.json", import.meta.url)` (`plugins/antigravity/.claude-plugin/plugin.json`). This file always exists inside `${CLAUDE_PLUGIN_ROOT}` after Claude Code marketplace installation and is kept synced with `package.json` by `scripts/bump-version.mjs`.
-3. **Version alignment:** All versioned manifests (`.cursor-plugin/plugin.json`, `.codex-plugin/plugin.json`, `plugins/antigravity/.codex-plugin/plugin.json`, `gemini-extension.json`) have the same `"version"` as `package.json` (`"0.1.1"` until the release bump). `.mcp.json` files have no version. Omit `version` from `SKILL.md` `metadata` (`metadata: { author: nikasamadalashvili }`) so YAML never drifts from JSON manifests.
+3. **Version alignment:** All versioned manifests (`.cursor-plugin/plugin.json`, `.codex-plugin/plugin.json`, `plugins/antigravity/.codex-plugin/plugin.json`, `gemini-extension.json`) have the same `"version"` as `package.json` (now `"0.2.0"`). `.mcp.json` files have no version. Omit `version` from `SKILL.md` `metadata` (`metadata: { author: nikasamadalashvili }`) so YAML never drifts from JSON manifests.
 4. **Canonical Skill Sharing (Zero Drift):**
    - `plugins/antigravity/skills/antigravity/SKILL.md` is the **only** real `SKILL.md` file.
    - `.agents/skills/antigravity` -> `../../plugins/antigravity/skills/antigravity` (relative inward symlink).
@@ -158,7 +158,7 @@ All runtime code, libraries, MCP server, and the canonical `SKILL.md` live insid
        }
      }
      ```
-   - `.cursor-plugin/mcp.json` (used by Cursor only):
+   - `.cursor-plugin/mcp.json` (used by Grok Build only, which took the place of Cursor and reads its plugin format):
      ```json
      {
        "mcpServers": {
@@ -169,12 +169,12 @@ All runtime code, libraries, MCP server, and the canonical `SKILL.md` live insid
        }
      }
      ```
-   - Neither `.mcp.json` nor `.cursor-plugin/mcp.json` has been loaded in the real harness yet. That `${CURSOR_PLUGIN_ROOT}` also works in the Cursor editor is inferred (DECISIONS 3.15).
+   - Measured with Grok Build 2.0.21 on 2026-12-16: `grok plugin install <repository>` copies the repository, reads `.cursor-plugin/` and expands `${CURSOR_PLUGIN_ROOT}`. From the marketplace, and from the plugins that Claude Code has installed, it uses `plugins/antigravity` with the Claude `.mcp.json` and expands `${CLAUDE_PLUGIN_ROOT}`. A `.grok-plugin/` folder at the root works for the first route but breaks `grok plugin marketplace add`, so there is none.
    - `.cursor-plugin/plugin.json`:
      ```json
      {
        "name": "antigravity",
-       "version": "0.1.1",
+       "version": "0.2.0",
        "description": "Unofficial cross-harness bridge to Google's Antigravity CLI (agy) over ACP with hybrid permission and question control. Not affiliated with Google.",
        "author": { "name": "nikasamadalashvili" },
        "repository": "https://github.com/nikasamadalashvili/claude-code-antigravity",
@@ -187,7 +187,7 @@ All runtime code, libraries, MCP server, and the canonical `SKILL.md` live insid
      ```json
      {
        "name": "antigravity",
-       "version": "0.1.1",
+       "version": "0.2.0",
        "description": "Unofficial cross-harness bridge to Google's Antigravity CLI (agy) over ACP with hybrid permission and question control. Not affiliated with Google.",
        "skills": "./plugins/antigravity/skills/",
        "mcpServers": "./.mcp.json"
@@ -197,7 +197,7 @@ All runtime code, libraries, MCP server, and the canonical `SKILL.md` live insid
      ```json
      {
        "name": "antigravity",
-       "version": "0.1.1",
+       "version": "0.2.0",
        "description": "Unofficial cross-harness bridge to Google's Antigravity CLI (agy) over ACP with hybrid permission and question control. Not affiliated with Google.",
        "skills": "./skills/",
        "mcpServers": "./.codex-plugin/mcp.json"
@@ -210,7 +210,7 @@ All runtime code, libraries, MCP server, and the canonical `SKILL.md` live insid
      ```json
      {
        "name": "antigravity",
-       "version": "0.1.1",
+       "version": "0.2.0",
        "description": "Unofficial cross-harness bridge to Google's Antigravity CLI (agy) over ACP with hybrid permission and question control. Not affiliated with Google.",
        "mcpServers": {
          "antigravity": {
@@ -507,7 +507,7 @@ Answers one or more open requests, then waits like `run`.
 - **`background_commands`:** commands from earlier turns of this session that still run, also while a turn is active. Commands of the active turn are added when it ends.
 - **`stopped_commands`:** background commands that sleep, close or crash recovery stopped. Listed in the first `run` or `reply` result after it, then cleared.
 - **`denied_actions`:** `{ request_id, tool_call_id, tool_name, title, command, path }` for each denial of the current or last turn.
-- **`agy_version_untested`:** `true` when the `agy` that the session last started is newer than `MEASURED_AGY_VERSION` (1.5.28), `false` while that is not known.
+- **`agy_version_untested`:** `true` when the `agy` that the session last started is newer than `MEASURED_AGY_VERSION` (1.5.29), `false` while that is not known.
 - **`error`:** `null`, or the error object of Section 3.7 for the turn or start that failed. It comes with status `error`. After a failed wake it comes with the earlier status (`sleeping`, `error` or `cancelled`) and `prompt_sent: false`. Every poll returns it until the next prompt is sent.
 - **`quota`:** the last known values, `null` if never read.
 - `available_commands` has only the built-in commands known to this bridge. Installed skills are counted in `user_skills_count`.
@@ -1110,7 +1110,7 @@ Every function that starts a command is async. `runCmd` may be sync or async; it
 ```ts
 MIN_NODE_MAJOR = 22
 MIN_AGY_VERSION = "1.5.28"
-MEASURED_AGY_VERSION = "1.5.28"                 // a newer agy runs with agy_version_untested: true
+MEASURED_AGY_VERSION = "1.5.29"                 // a newer agy runs with agy_version_untested: true
 VERSION_TIMEOUT_MS = 5_000; USAGE_TIMEOUT_MS = 10_000
 USAGE_CACHE_TTL_MS = 300_000; USAGE_LOW_TTL_MS = 60_000; USAGE_LOW_FRACTION = 0.05; USAGE_FAILURE_TTL_MS = 60_000
 
@@ -1454,7 +1454,7 @@ Exports `MCP_SUPPORTED_VERSIONS`, `MCP_TOOL_DEFINITIONS`, `createMcpServer(optio
 ```ts
 runDoctor({ env?, agyBin?, runCmd?, ping = pingDaemon, platform?, nodeVersion?, uid?, execFileSyncFn? } = {}): Promise<Report>
 formatDoctorText(report): string
-SUPPORTED_HARNESSES = ["claude_code", "codex_cli", "cursor"]; UNTESTED_HARNESSES = ["opencode", "gemini_cli", "hermes"]
+SUPPORTED_HARNESSES = ["claude_code", "codex_cli", "grok_build"]; UNTESTED_HARNESSES = ["opencode", "gemini_cli", "hermes"]
 ```
 ```json
 {
@@ -1469,7 +1469,7 @@ SUPPORTED_HARNESSES = ["claude_code", "codex_cli", "cursor"]; UNTESTED_HARNESSES
     "daemon": { "ok": true, "running": true, "responsive": true, "pid": 12345, "bridge_version": "0.2.0", "socket_protocol": 1, "state_root": "...", "active_turns": 0, "daemon_upgrade_pending": false }
   },
   "notes": { "codex": "...", "credits": "...", "agy_version": "..." },
-  "snippets": { "claude_code": "...", "codex_cli": "...", "cursor": "...", "opencode": "...", "gemini_cli": "...", "hermes": "..." }
+  "snippets": { "claude_code": "...", "codex_cli": "...", "grok_build": "...", "opencode": "...", "gemini_cli": "...", "hermes": "..." }
 }
 ```
 - `ok` is `true` only when every check is. `checks.daemon.ok` is `true` when no daemon runs. It is `false`, with `code`, `error` and the pid, when the daemon does not answer within 1.5 s, or when its `state_root` or `socket_protocol` does not fit this client.
@@ -1638,7 +1638,7 @@ Where each requirement of the four specs is implemented. Letters are the package
 | `hybrid-escalation-and-routing` | Opt-in prompt options; Options that cannot take effect are refused | `acp-client` (B), `daemon` (A) |
 | `hybrid-escalation-and-routing` | Routing playbook in the skill | `SKILL.md` (D) |
 | `cross-harness-interface` | CLI and MCP server over one daemon; MCP protocol versions and result format; Cancelling an in-flight call; Ctrl+C in the CLI | `mcp-server`, `agy-bridge`, `daemon-client` (D), `daemon` (A) |
-| `cross-harness-interface` | Supported harnesses; Portable skill and thin manifests; Codex and Cursor each have their own MCP file | `SKILL.md` and manifests (D) |
+| `cross-harness-interface` | Supported harnesses; Portable skill and thin manifests; Codex and Grok Build each have their own MCP file | `SKILL.md` and manifests (D) |
 | `cross-harness-interface` | Read-only doctor command; Doctor explains paid credits | `doctor` (D) |
 | `observability-and-isolation` | Usage and quota in responses without automatic compaction | `capabilities` (C), `preflight` (B), `daemon` (A) |
 | `observability-and-isolation` | Whole answer in the response; Bounded result size | `results` (C), `daemon` (A) |

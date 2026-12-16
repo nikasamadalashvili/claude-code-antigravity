@@ -187,7 +187,7 @@ When the MCP server ends, the turns go on, unless the client had cancelled them.
 | `background_commands` | Commands of earlier turns that still run, such as a dev server |
 | `stopped_commands` | Such commands that were stopped when the session slept or closed, or after a crash |
 | `usage`, `quota` | Context usage and tokens of the turn, and the last known quota |
-| `agy_version_untested` | `true`: this `agy` is newer than 1.5.28, the version that was measured |
+| `agy_version_untested` | `true`: this `agy` is newer than 1.5.29, the newest version that was measured |
 | `warnings` | Texts that start with a code, such as `quota_unknown` |
 | `error` | `null`, or why the turn or the start failed |
 

@@ -76,7 +76,7 @@ describe("lib/preflight.mjs constants, platform, Node & version helpers", () => 
   it("exports expected constants", () => {
     assert.equal(MIN_NODE_MAJOR, 22);
     assert.equal(MIN_AGY_VERSION, "1.5.28");
-    assert.equal(MEASURED_AGY_VERSION, "1.5.28");
+    assert.equal(MEASURED_AGY_VERSION, "1.5.29");
     assert.equal(VERSION_TIMEOUT_MS, 5_000);
     assert.equal(USAGE_TIMEOUT_MS, 10_000);
     assert.equal(USAGE_CACHE_TTL_MS, 300_000);
@@ -121,13 +121,15 @@ describe("lib/preflight.mjs constants, platform, Node & version helpers", () => 
     assert.deepEqual(result.details, { version: "1.5.27", min_version: "1.5.28" });
   });
 
-  it("agy 1.5.28 is accepted as tested", async () => {
-    const result = await checkAgyVersion({ agyBin: FAKE_ACP, env: fakeEnv({ FAKE_ACP_VERSION: "1.5.28" }) });
-    assert.deepEqual(result, { ok: true, bin: FAKE_ACP, version: "1.5.28", untested: false });
+  it("agy 1.5.28 and 1.5.29 are accepted as tested", async () => {
+    for (const version of ["1.5.28", "1.5.29"]) {
+      const result = await checkAgyVersion({ agyBin: FAKE_ACP, env: fakeEnv({ FAKE_ACP_VERSION: version }) });
+      assert.deepEqual(result, { ok: true, bin: FAKE_ACP, version, untested: false });
+    }
   });
 
   it("a newer agy is accepted as untested", async () => {
-    for (const version of ["1.5.29", "1.6.0", "2.0.0"]) {
+    for (const version of ["1.5.30", "1.6.0", "2.0.0"]) {
       const result = await checkAgyVersion({ agyBin: FAKE_ACP, env: fakeEnv({ FAKE_ACP_VERSION: version }) });
       assert.deepEqual(result, { ok: true, bin: FAKE_ACP, version, untested: true });
     }
