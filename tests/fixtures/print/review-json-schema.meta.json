@@ -1,6 +1,0 @@
-{
-  "source": "live review through /antigravity:review in Claude Code, 2026-12-07, agy 1.5.25, gemini-4-hydrogen-low",
-  "expect": "completed",
-  "note": "read-only profile with --json-schema; result carries structured_output (the schema object) and json_schema next to the streamed response text; paths scrubbed",
-  "exit": { "code": 0, "signal": null }
-}

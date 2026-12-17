@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: MIT
 //
-// Process helpers for the worker: synchronous command runner, process table,
-// descendant tracking and the stop sequence (spike S5, eng review E27).
-// agy runs every command in its own process group (spike P5a), so killing
-// agy's group misses them. The worker records agy's descendant tree while agy
-// runs and, after agy exits for any reason, kills every recorded descendant
-// that is still alive with the same start time, together with its group.
-// The worker also saves the records to the run dir (onGrow), so runs/show/stop
-// and SessionEnd can do the same sweep when the worker itself died (review L4).
+// Process helpers: command runners, process table, descendant tracking, signals.
+// agy runs every command in its own process group, so stopping agy's group
+// misses them. The daemon records agy's descendants while a turn runs and stops
+// those that are left when the child is gone (lib/lifecycle.mjs). The records
+// are also saved, so that the next daemon can do it after a crash.
 
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import process from "node:process";
 
 export function sleepSync(ms) {
@@ -43,6 +40,52 @@ export function runCommand(command, args = [], options = {}) {
   };
 }
 
+/** Like runCommand, without blocking the event loop. Never rejects. */
+export function runCommandAsync(command, args = [], options = {}) {
+  return new Promise((resolve) => {
+    const finish = (failure, stdout = "", stderr = "") => {
+      const result = { command, args, status: null, signal: failure?.signal ?? null, stdout, stderr, error: null };
+      if (failure === null) {
+        result.status = 0;
+      } else if (Number.isInteger(failure.code)) {
+        result.status = failure.code;
+      } else if (failure.code == null && failure.signal) {
+        result.status = 1;
+        // execFile reports a timeout only as `killed: true` with `code: null`
+        if (failure.killed) {
+          result.error = Object.assign(new Error(`${command} did not finish within ${options.timeoutMs} ms`), { code: "ETIMEDOUT" });
+        }
+      } else {
+        result.error = failure;
+      }
+      resolve(result);
+    };
+    try {
+      const child = execFile(
+        command,
+        args,
+        {
+          cwd: options.cwd,
+          env: options.env,
+          encoding: "utf8",
+          maxBuffer: options.maxBuffer ?? 64 * 1024 * 1024,
+          timeout: options.timeoutMs,
+          killSignal: "SIGKILL",
+          shell: false,
+          windowsHide: true
+        },
+        finish
+      );
+      child.stdin?.on("error", () => {
+        // the command may exit without reading its input (EPIPE)
+      });
+      child.stdin?.end(options.input);
+    } catch (error) {
+      finish(error);
+    }
+  });
+}
+
 export function formatCommandFailure(result) {
   const head = `${result.command} ${result.args.join(" ")}`.trim();
   const how = result.error ? result.error.message : result.signal ? `signal ${result.signal}` : `exit ${result.status}`;
@@ -55,8 +98,8 @@ export function formatCommandFailure(result) {
  * `start` is `ps`'s lstart string; with the pid it identifies a process
  * across pid reuse.
  */
-// `ps -o lstart` is localized and depends on TZ; every caller (worker, runs,
-// show, stop) must print it the same way or start times stop matching.
+// `ps -o lstart` is localized and depends on TZ; the daemon and its
+// clients must print it the same way, or start times stop matching.
 const PS_ENV = () => ({ ...process.env, LC_ALL: "C", LANG: "C", TZ: "UTC" });
 
 function ps(args) {
@@ -68,7 +111,7 @@ export function listProcesses() {
   if (result.error || result.status !== 0) return [];
   const rows = [];
   for (const line of result.stdout.split("\n")) {
-    const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s?(.*)$/.exec(line);
+    const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s*(.*)$/.exec(line);
     if (!match) continue;
     rows.push({
       pid: Number(match[1]),
@@ -172,7 +215,7 @@ export function signalProcess(pid, signal) {
 
 /**
  * Records agy's descendant tree while agy runs (about once a second) so
- * survivors can be stopped after agy exits (spike P5b: agy's own timeout left
+ * survivors can be stopped after agy exits (seen once: agy's own timeout left
  * a command running with parent PID 1). `onGrow(rows)` runs each time a new
  * process is recorded; an error in it never stops the tracker.
  */
@@ -212,7 +255,7 @@ export class DescendantTracker {
       try {
         this.poll();
       } catch {
-        // a failed ps must not kill the worker
+        // a failed ps must not end the daemon
       }
     }, this.intervalMs);
     this.timer.unref?.();
@@ -241,8 +284,7 @@ export class DescendantTracker {
  * Stop recorded processes ({ pid, pgid, start }) that are still alive with the
  * same start time (pid reuse is never signalled), each with its current
  * process group, except the caller's own group. SIGTERM, up to graceMs, then
- * SIGKILL. Used by the worker and, from descendants.json, by any caller that
- * finds the worker dead. Returns { stopped, pids }.
+ * SIGKILL. Returns { stopped, pids }.
  */
 export function sweepRecorded(rows, { graceMs = 1000, list = listProcesses } = {}) {
   const unique = new Map();
@@ -285,7 +327,7 @@ export function getOwnProcessGroup() {
 }
 
 /**
- * Stop sequence for agy (S5): SIGTERM to its process group, wait up to
+ * Stop sequence for agy: SIGTERM to its process group, wait up to
  * graceMs for the child to exit, then SIGKILL the group.
  * `exited` is a promise that resolves when the child process has exited.
  */
